@@ -18,6 +18,6 @@
   "scripts": {
     "dev": "remotion studio",
     "build": "remotion render Demo ../public/demo.mp4 --crf=23 --muted",
-    "poster": "remotion still Demo ../public/demo.jpg --frame=540 --jpeg-quality=80 --image-format=jpeg"
+    "poster": "remotion still Demo ../public/demo.jpg --frame=530 --jpeg-quality=80 --image-format=jpeg"
   }
 }

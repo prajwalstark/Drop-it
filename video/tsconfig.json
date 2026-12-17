@@ -14,7 +14,8 @@
     "forceConsistentCasingInFileNames": true,
     "noUnusedLocals": true,
     "allowJs": true,
-    "checkJs": false
+    "checkJs": false,
+    "resolveJsonModule": true
   },
   "exclude": [
     "remotion.config.ts"
