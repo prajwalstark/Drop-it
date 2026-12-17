@@ -1,9 +1,14 @@
 import { randomId } from './crypto.js'
-import { liquid } from './liquid.js'
 import { receive, share } from './peer.js'
+import { distance, findPlace, guessPlace, locatePlace } from './place.js'
 
 const $ = id => document.getElementById(id)
-const scene = liquid($('liquid'), $('drop'), $('faces'))
+const scene = { peers: [], drag: null, pointer: null, pressed: false, mood: null, night: false, letter: null }
+// Loaded on the side, so sharing works before the 3D scene is ready and without WebGL.
+import('./scene.js')
+  .then(({ mount }) => mount($('scene'), $('drop'), scene))
+  .then(() => document.documentElement.classList.add('in-3d'))
+  .catch(error => { console.warn('Showing the simple version, the 3D scene could not start:', error.message) })
 const ROUTES = {
   local: 'Connected directly on the same network.',
   direct: 'Connected directly over the internet.',
@@ -25,6 +30,22 @@ function el(tag, props, ...children) {
   return node
 }
 
+// Light or dark: follows the device until the person picks one.
+const prefersDark = matchMedia('(prefers-color-scheme: dark)')
+function applyTheme() {
+  const { dataset, classList } = document.documentElement
+  scene.night = dataset.theme ? dataset.theme === 'dark' : prefersDark.matches
+  classList.toggle('night', scene.night)
+  $('theme').ariaLabel = scene.night ? 'Switch to light mode' : 'Switch to dark mode'
+}
+prefersDark.addEventListener('change', applyTheme)
+$('theme').onclick = () => {
+  document.documentElement.dataset.theme = scene.night ? 'light' : 'dark'
+  try { localStorage.setItem('theme', document.documentElement.dataset.theme) } catch {} // storage can be blocked
+  applyTheme()
+}
+applyTheme()
+
 let noticeTimer
 function notice(text) {
   $('notice').textContent = text
@@ -43,13 +64,13 @@ document.addEventListener('click', e => {
   $(target).scrollIntoView()
 })
 
-addEventListener('pointermove', e => { scene.state.pointer = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null })
-document.documentElement.addEventListener('pointerleave', () => { scene.state.pointer = null })
-$('drop').addEventListener('pointerdown', () => { scene.state.pressed = true })
+addEventListener('pointermove', e => { scene.pointer = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null })
+document.documentElement.addEventListener('pointerleave', () => { scene.pointer = null })
+$('drop').addEventListener('pointerdown', () => { scene.pressed = true })
 // Browsers show the focus ring on a file picker even after a mouse click, so keep it for keyboard use only.
 addEventListener('pointerdown', () => $('drop').classList.add('by-pointer'), true)
 addEventListener('keydown', () => $('drop').classList.remove('by-pointer'), true)
-for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { scene.state.pressed = false })
+for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { scene.pressed = false })
 
 // A phone that falls asleep drops the connection.
 const stayAwake = () => document.hidden || navigator.wakeLock?.request('screen').catch(() => {})
@@ -67,6 +88,7 @@ function startSharing() {
   // Only when the files change, so a running transfer doesn't rebuild the list under the pointer.
   function drawFiles() {
     $('share-title').textContent = `${count(files.size)} ready to send`
+    scene.letter = { from: session?.from, files: [...files.values()].map(({ name }) => ({ name })) }
     for (const row of [...$('files').children]) if (!files.has(row.id)) row.remove()
     for (const [id, file] of files) if (!$(id)) $('files').append(el('li', { id },
       el('b', { textContent: file.name }),
@@ -104,7 +126,7 @@ function startSharing() {
         : open.length ? `receiving, ${Math.floor(progress * 100)}%`
         : done ? `${count(done)} delivered`
         : 'connected')
-      return { id: node, node, linked: !!peer.route, busy: open.length > 0, progress }
+      return { id: node, node, linked: !!peer.route, busy: open.length > 0, progress, bytes: sum(open, 'acked') }
     })
     if (peers.length !== $('peers').children.length || peers.some((p, i) => p.node !== $('peers').children[i])) {
       $('peers').replaceChildren(...peers.map(p => p.node))
@@ -112,7 +134,7 @@ function startSharing() {
     $('share-status').textContent = !session.online ? 'Reconnecting. New people can’t join until this is back.'
       : peers.length ? 'Keep this tab open until everyone has their files.'
       : 'Waiting for someone to open the link. Keep this tab open.'
-    scene.state.peers = peers
+    scene.peers = peers
   }
   const redraw = () => { queued ??= requestAnimationFrame(draw) }
   transferring = () => [...session?.peers.values() ?? []].some(peer => peer.jobs.some(job => job.open))
@@ -120,7 +142,6 @@ function startSharing() {
   async function add(list) {
     if (!list.length) return
     for (const file of list) files.set(randomId(), file)
-    scene.splash()
     if (!session) {
       const open = () => {
         document.body.dataset.view = 'share'
@@ -130,7 +151,9 @@ function startSharing() {
       }
       if (document.startViewTransition) document.startViewTransition(open)
       else open()
+      const place = savedPlace() ?? await guessPlace().catch(() => null)
       session = await share(files, redraw)
+      setPlace(place)
       $('link').value = `${location.origin}/#${session.secret}`
       stayAwake()
       document.addEventListener('visibilitychange', stayAwake)
@@ -140,12 +163,59 @@ function startSharing() {
     draw()
   }
 
+  // ---- the stamp: where this plane is sent from
+  // The choice is remembered on this device: a place, or "none" for no stamp.
+  function savedPlace() {
+    try { return JSON.parse(localStorage.getItem('place')) } catch { return null }
+  }
+  function setPlace(place, note) {
+    const none = !place || place === 'none'
+    session.from = none ? null : place
+    $('stamp').classList.toggle('none', none)
+    $('from-name').textContent = none ? 'No stamp' : [place.city, place.country].filter(Boolean).join(', ')
+    $('from-note').textContent = note ?? (none ? 'The receiver won’t see where this comes from.'
+      : savedPlace() ? 'Only people who open your link see this.'
+      : 'A guess from your time zone. Only people who open your link see it.')
+    $('from-remove').textContent = none ? 'Add a stamp' : 'Remove'
+    session.filesChanged()
+    drawFiles()
+  }
+  function keepPlace(place) {
+    try { localStorage.setItem('place', JSON.stringify(place)) } catch {} // storage can be blocked
+    setPlace(place)
+  }
+  $('from-locate').onclick = async e => {
+    e.target.disabled = true
+    $('from-note').textContent = 'Finding your city. Your exact position stays on this device.'
+    try {
+      keepPlace(await locatePlace())
+    } catch (error) {
+      setPlace(session.from, error.code === 1
+        ? 'Your browser didn’t allow location. You can type your city instead.'
+        : 'Your location couldn’t be found. You can type your city instead.')
+    }
+    e.target.disabled = false
+  }
+  $('from-edit').onclick = () => {
+    $('from-form').hidden = false
+    $('from-input').value = session.from ? $('from-name').textContent : ''
+    $('from-input').select()
+  }
+  $('from-form').onsubmit = async e => {
+    e.preventDefault()
+    const typed = $('from-input').value.trim()
+    $('from-form').hidden = true
+    if (typed) keepPlace(await findPlace(typed).catch(() => ({ city: typed, country: '' })))
+  }
+  $('from-remove').onclick = async () => keepPlace(session.from ? 'none' : await guessPlace().catch(() => 'none'))
+
   $('picker').onchange = e => { add([...e.target.files]); e.target.value = '' }
-  addEventListener('dragover', e => { e.preventDefault(); scene.state.drag = { x: e.clientX, y: e.clientY } })
-  addEventListener('dragleave', e => { if (!e.relatedTarget) scene.state.drag = null })
+  addEventListener('dragover', e => { e.preventDefault(); scene.drag = { x: e.clientX, y: e.clientY }; $('drop').classList.add('over') })
+  const endDrag = () => { scene.drag = null; $('drop').classList.remove('over') }
+  addEventListener('dragleave', e => { if (!e.relatedTarget) endDrag() })
   addEventListener('drop', e => {
     e.preventDefault()
-    scene.state.drag = null
+    endDrag()
     const items = [...e.dataTransfer.items].filter(item => item.kind === 'file')
     const usable = items.filter(item => !item.webkitGetAsEntry?.()?.isDirectory)
     if (usable.length < items.length) notice('Folders can’t be sent as they are. Zip the folder and drop the zip.')
@@ -168,25 +238,42 @@ function startSharing() {
   $('new-pin').onclick = () => session.setPin(true)
 }
 
+// The stamp is written by the sender, so keep only short text and sensible numbers.
+function readPlace(stamp) {
+  const text = value => typeof value === 'string' ? value.trim().slice(0, 60) : ''
+  const city = text(stamp?.city)
+  if (!city) return null
+  const ok = Math.abs(stamp.lat) <= 90 && Math.abs(stamp.lon) <= 180
+  return { city, country: text(stamp.country), ...ok && { lat: stamp.lat, lon: stamp.lon } }
+}
+async function showOrigin(from) {
+  $('origin').hidden = !from
+  if (!from) return
+  const here = Number.isFinite(from.lat) && await guessPlace().catch(() => null) // only used on this device
+  const km = here ? Math.round(distance(from, here) / 10) * 10 : 0
+  $('origin').textContent = [from.city, from.country].filter(Boolean).join(', ') + (km > 60 ? `, about ${km.toLocaleString()} km away` : '')
+}
+
 async function startReceiving() {
   document.body.dataset.view = 'receive'
   document.title = 'Files for you on Drop-it'
   const peer = { id: 'sender', linked: false, busy: false, inward: true, progress: 0 }
-  scene.state.peers = [peer]
+  scene.peers = [peer]
   const rows = new Map()
   let ended = false
   const say = (title, status, drop) => {
     $('receive-title').textContent = title
     $('receive-status').textContent = status
     $('drop-state').textContent = drop
-    scene.state.mood = { Locked: 'quiet', Offline: 'sad', Closed: 'sad', Blocked: 'sad' }[drop]
+    scene.mood = { Locked: 'quiet', Offline: 'sad', Closed: 'sad', Blocked: 'sad' }[drop]
   }
 
   function update() {
     const active = [...rows.values()].filter(row => row.busy)
     peer.busy = active.length > 0
     if (active.length) {
-      peer.progress = sum(active, 'saved') / (sum(active, 'size') || 1)
+      peer.bytes = sum(active, 'saved')
+      peer.progress = peer.bytes / (sum(active, 'size') || 1)
       $('drop-state').textContent = `${Math.floor(peer.progress * 100)}%`
     } else if (!ended) $('drop-state').textContent = [...rows.values()].some(row => row.done) ? 'Done' : 'Connected'
     $('download-all').disabled = peer.busy || ended
@@ -212,7 +299,6 @@ async function startReceiving() {
         })
         row.done = true
         size.textContent = `${formatSize(file.size)}, saved to your downloads`
-        scene.splash()
       } catch (error) {
         size.textContent = error.message === 'no-service-worker'
           ? 'This window can’t save large downloads. Open the link in a normal, non-private browser window.'
@@ -239,10 +325,13 @@ async function startReceiving() {
       $('pin-input').value = ''
       $('pin-input').focus()
     },
-    files(list) {
+    files(list, stamp) {
+      const from = readPlace(stamp)
+      scene.letter = { from, files: list.map(({ name }) => ({ name: String(name) })) }
+      showOrigin(from)
       $('pin-form').hidden = true
-      if (!peer.linked) { peer.linked = true; scene.splash() }
-      $('receive-title').textContent = list.length ? `${count(list.length)} for you` : 'No files here right now'
+      peer.linked = true
+      $('receive-title').textContent = !list.length ? 'No files here right now' : from ? `A plane from ${from.city}` : `${count(list.length)} for you`
       const ids = new Set(list.map(file => file.id))
       for (const [id, row] of rows) if (!ids.has(id) && !row.busy) rows.delete(id)
       $('incoming').replaceChildren(...list.map(file => (rows.get(file.id) ?? addRow(file)).node))

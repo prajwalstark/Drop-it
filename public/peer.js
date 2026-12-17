@@ -98,7 +98,7 @@ export async function share(files, onchange) {
     if (peers.get(id) === peer) peers.delete(id)
     onchange()
   }
-  const list = () => JSON.stringify([...files].map(([id, f]) => ({ id, name: f.name, size: f.size })))
+  const list = () => JSON.stringify({ from: self.from, files: [...files].map(([id, f]) => ({ id, name: f.name, size: f.size })) })
 
   async function answer(box, id) {
     const tried = lock
@@ -147,6 +147,7 @@ export async function share(files, onchange) {
 
   const self = {
     secret, peers, online: false,
+    from: null, // the place on the stamp, sent only to people who are let in
     get pin() { return lock.pin },
     get blocked() { return lock.wrong >= MAX_WRONG_PINS },
     setPin(on) { lock = newLock(on ? randomPin() : ''); onchange() },
@@ -183,7 +184,7 @@ async function openDownload({ name, size }) {
   return { port, finish(how) { clearInterval(ping); port.postMessage(how) } }
 }
 
-// on: pin(triesLeft or null), files(list), route(route), gone(reason)
+// on: pin(triesLeft or null), files(list, from), route(route), gone(reason)
 export async function receive(secret, on) {
   let pc, key, list, connected = false, ended = false, alive, leave
   const left = new Promise(resolve => { leave = resolve })
@@ -203,7 +204,7 @@ export async function receive(secret, on) {
     const mine = pc = new RTCPeerConnection({ iceServers: link.iceServers })
     list = pc.createDataChannel('list')
     list.onopen = () => { connected = true; list.send('') }
-    list.onmessage = ({ data }) => { alive = true; on.files(JSON.parse(data)) }
+    list.onmessage = ({ data }) => { alive = true; const { files, from } = JSON.parse(data); on.files(files, from) }
     list.onclose = () => { if (mine === pc && connected) end('closed') }
     pc.onconnectionstatechange = async () => {
       if (mine !== pc) return

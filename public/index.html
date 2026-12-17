@@ -3,9 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Drop-it: send files straight from your device</title>
+  <title>Drop-it: send files by paper plane</title>
   <meta name="description" content="Send files of any size directly from your browser to someone else's. No account, no upload.">
-  <meta name="theme-color" content="#cdbdff">
+  <meta name="theme-color" content="#a9aee8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#131235" media="(prefers-color-scheme: dark)">
+  <script src="/theme.js"></script>
   <link rel="icon" href="/icon.svg">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
@@ -13,22 +15,39 @@
 </head>
 <body data-view="idle">
   <main class="stage" id="top">
-    <canvas id="liquid" aria-hidden="true"></canvas>
+    <canvas id="scene" aria-hidden="true"></canvas>
 
     <header>
-      <a class="logo" href="/">Drop-it</a>
+      <a class="logo" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M30 3 2 14l9 4Z"/><path d="m30 3-19 15 1 10 5-7Z" opacity=".55"/><path d="M30 3 17 21l8 4Z" opacity=".85"/></svg>Drop-it</a>
       <a href="#how">How it works</a>
+      <button type="button" id="theme" class="round">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="moon" d="M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500Z"/><g class="sun"><circle cx="12" cy="12" r="4.200"/><path d="M12 2.500v2.600M12 18.900v2.600M2.500 12h2.600M18.900 12h2.600M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/></g></svg>
+      </button>
     </header>
 
     <div class="side">
       <section class="intro" data-show="idle">
-        <h1>Hand files over directly</h1>
-        <p>Drop them here and send the link. They travel straight from this device to the other one, at any size, with no account and no upload.</p>
+        <h1>Send files by paper plane</h1>
+        <p>Any size, straight from this device to theirs. No account and no upload.</p>
       </section>
 
       <section class="panel" data-show="share" aria-label="Your share">
         <h2 id="share-title"></h2>
         <ul id="files" class="files"></ul>
+
+        <div id="stamp" class="stamp">
+          <p><span>Sent from</span> <strong id="from-name"></strong></p>
+          <p id="from-note" role="status"></p>
+          <div class="copy">
+            <button type="button" id="from-locate" class="soft">Use my location</button>
+            <button type="button" id="from-edit" class="quiet">Type a city</button>
+            <button type="button" id="from-remove" class="quiet">Remove</button>
+          </div>
+          <form id="from-form" class="copy" hidden>
+            <input id="from-input" aria-label="City, Country" placeholder="City, Country" maxlength="60" autocomplete="off">
+            <button>Save</button>
+          </form>
+        </div>
 
         <label for="link">Link to send</label>
         <div class="copy">
@@ -52,6 +71,7 @@
 
       <section class="panel" data-show="receive" aria-label="Files for you">
         <h2 id="receive-title">Finding the sender</h2>
+        <p id="origin" class="origin" hidden></p>
         <p id="receive-status" role="status">This usually takes a few seconds.</p>
         <form id="pin-form" hidden>
           <label for="pin-input">PIN</label>
@@ -69,12 +89,10 @@
     <div class="drop" id="drop">
       <label class="picker" data-show="idle share">
         <input type="file" id="picker" multiple>
-        <strong id="drop-title">Drop files here</strong>
-        <span id="drop-action">Choose files</span>
+        <span class="tray"><strong id="drop-title">Drop files here</strong><span id="drop-action">Choose files</span></span>
       </label>
-      <p class="drop-state" data-show="receive" id="drop-state" aria-hidden="true">Connecting</p>
+      <p class="tray" data-show="receive" aria-hidden="true"><strong id="drop-state">Connecting</strong></p>
     </div>
-    <div id="faces" aria-hidden="true"></div>
     <p id="notice" role="alert"></p>
   </main>
 
@@ -113,10 +131,12 @@
       <li><h3>The shortest route</h3><p>The two devices look for the most direct path between them. On the same Wi-Fi, files usually never leave the building.</p></li>
       <li><h3>Encrypted all the way</h3><p>Your browser encrypts every transfer. The key sits in the part of the link that is never sent to our server.</p></li>
       <li><h3>No copies kept</h3><p>There is no storage server, so there is nothing to leak later and nothing to keep powered and cooled.</p></li>
+      <li><h3>Your stamp, your choice</h3><p>Your city is worked out on your own device and shown only to people who open your link. Change it or leave it off.</p></li>
       <li><h3>No account</h3><p>Nothing to sign up for and nothing to install. The link opens in the browser they already have.</p></li>
     </ul>
     <a class="again" href="#top" data-show="idle share">Send a file</a>
     <a class="again" href="/" data-show="receive">Send a file</a>
+    <p class="credits">Map from Natural Earth. City names from <a href="https://www.geonames.org">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</p>
   </section>
 </body>
 </html>
