@@ -162,6 +162,7 @@ progress::-moz-progress-bar { background: var(--pop); }
 .stamp .copy button { padding: .55rem 1rem; }
 .stamp .copy button.quiet { padding-inline: .5rem; }
 #from-note { font-size: .95rem; }
+#from-form small { flex-basis: 100%; font-size: .85rem; }
 .origin { font-family: var(--display); font-weight: 700; color: var(--accent); }
 
 #notice { grid-column: 1 / -1; justify-self: center; background: var(--ink); color: var(--surface); border-radius: 99px; padding: .7rem 1.3rem; }
