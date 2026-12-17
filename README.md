@@ -48,10 +48,10 @@ Everyone who opens the page can see these TURN credentials, so use ones with a u
 
 ## The demo video
 
-`video/` is a [Remotion](https://www.remotion.dev) project that makes `public/demo.mp4` and its poster. It draws the drops with the same code as the site. The site doesn't need it to run.
+`video/` is a [Remotion](https://www.remotion.dev) project that makes `public/demo.mp4` and its poster. It uses the same paper, planes and globe as the site. The site doesn't need it to run.
 
 ```bash
 cd video && npm install && npm run dev
 ```
 
-`npm run build` and `npm run poster` replace the files in `public/`. If you move a scene, update the `data-at` times in `public/index.html` too.
+`npm run build` and `npm run poster` replace the files in `public/`. If you move a scene, update the `data-at` times in `public/index.html` too. Browsers keep the video for a day, so raise the number after `demo.mp4?` and `demo.jpg?` there as well.
