@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { get } from 'node:http'
+import { after, before, test } from 'node:test'
+import { server } from './server.js'
+import { deriveKey, randomId, randomPin, roomFor, seal, unseal } from './public/crypto.js'
+
+let base
+before(() => new Promise(resolve => server.listen(0, () => {
+  base = `http://localhost:${server.address().port}`
+  resolve()
+})))
+after(() => { server.closeAllConnections(); server.close() })
+
+const signal = (query, options) => fetch(`${base}/signal?${new URLSearchParams(query)}`, options)
+async function listen(query) {
+  const abort = new AbortController()
+  const res = await signal(query, { signal: abort.signal })
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  const next = async () => JSON.parse((await reader.read()).value.slice(6))
+  assert.ok((await next()).iceServers)
+  return { next, reader, close: () => abort.abort() }
+}
+
+test('a sealed handshake opens only with the same secret and PIN, and not after tampering', async () => {
+  const secret = randomId(), key = await deriveKey(secret, '012345')
+  const box = await seal(key, { sdp: 'é' })
+  assert.deepEqual(await unseal(await deriveKey(secret, '012345'), box), { sdp: 'é' })
+  await assert.rejects(unseal(await deriveKey(secret, '012346'), box))
+  await assert.rejects(unseal(await deriveKey(secret), box))
+  await assert.rejects(unseal(key, box.slice(0, -4) + (box.endsWith('AAAA') ? 'BBBB' : 'AAAA')))
+  assert.match(randomPin(), /^\d{6}$/)
+  assert.ok(!(await roomFor(secret)).includes(secret))
+})
+
+test('messages go only between the sender and the named receiver', async () => {
+  const room = randomId(), host = randomId(), ann = randomId(), bob = randomId()
+  assert.equal((await signal({ room, id: ann })).status, 404)
+  const h = await listen({ room, id: host, host: 1 })
+  assert.equal((await signal({ room, id: ann, host: 1 })).status, 409)
+  const a = await listen({ room, id: ann }), b = await listen({ room, id: bob })
+
+  await signal({ room, id: ann }, { method: 'POST', body: 'one\n\ntwo' })
+  assert.deepEqual(await h.next(), { msg: 'one\n\ntwo', from: ann })
+  await signal({ room, id: host, to: bob }, { method: 'POST', body: 'reply' })
+  assert.deepEqual(await b.next(), { msg: 'reply' }) // the sender's id stays private
+
+  assert.equal((await signal({ room, id: ann, to: bob }, { method: 'POST', body: 'x' })).status, 404)
+  assert.equal((await signal({ room, id: randomId() }, { method: 'POST', body: 'x' })).status, 404)
+  assert.equal((await signal({ room, id: ann }, { method: 'POST', body: 'x'.repeat(70_000) })).status, 413)
+
+  h.close()
+  assert.equal((await a.reader.read()).done, true)
+  assert.equal((await signal({ room, id: ann })).status, 404)
+})
+
+test('only files in public are served', async () => {
+  assert.equal((await fetch(base)).status, 200)
+  for (const path of ['/server.js', '/..%2fserver.js', '/dl/x']) assert.equal((await fetch(base + path)).status, 404)
+  // fetch would tidy this path up, so send it raw.
+  const malformed = await new Promise(resolve => get({ port: server.address().port, path: '//' }, resolve))
+  assert.equal(malformed.statusCode, 400)
+})

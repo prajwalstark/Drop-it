@@ -1,0 +1,37 @@
+# Drop-it
+
+Send files of any size straight from your browser to someone else's. No account and no upload.
+
+## Run it
+
+Needs Node 20 or newer. There is nothing to install.
+
+```bash
+npm start
+```
+
+Open http://localhost:3000. `npm test` checks the server and the encryption.
+
+## How it works
+
+1. The sender's page makes a random secret and puts it in the link after `#`. Browsers never send that part to a server.
+2. `server.js` passes the WebRTC handshake between the two browsers. The handshake is encrypted with the link's secret, plus the PIN if there is one, so the server can't read it or tamper with it.
+3. The browsers connect directly and the file goes over WebRTC data channels, encrypted with DTLS. The browsers choose the DTLS version: 1.3 when both support it.
+4. A service worker turns the incoming data into a normal download, so large files go to disk and not into memory.
+
+With a PIN, the sender's page refuses everyone after 10 wrong tries until the sender makes a new PIN.
+
+## Put it online
+
+- It needs **HTTPS**. Browsers turn off the encryption and download features on plain HTTP, except on localhost.
+- It needs a host that keeps **one Node process** running. Static hosting and serverless functions won't work.
+- `PORT` sets the port (3000 by default).
+- `ICE_SERVERS` sets the STUN and TURN servers, as a JSON list. The default only has public STUN servers from Cloudflare and Google, which see the IP addresses of people who connect.
+
+Some company, school and mobile networks block direct connections. Those people need a TURN relay, which passes the encrypted data along without being able to read it:
+
+```bash
+ICE_SERVERS='[{"urls":"stun:stun.cloudflare.com:3478"},{"urls":"turn:turn.example.com:3478","username":"user","credential":"password"}]' npm start
+```
+
+Everyone who opens the page can see these TURN credentials, so use ones with a usage limit.

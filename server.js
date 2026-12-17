@@ -1,0 +1,91 @@
+// Serves the page and introduces browsers to each other. Files never pass through here.
+import { createServer } from 'node:http'
+import { readdirSync, readFileSync } from 'node:fs'
+import { extname } from 'node:path'
+
+const MAX_MESSAGE = 64 * 1024
+const MAX_PEERS = 100
+const ID = /^[\w-]{22}$/
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' }
+const HEADERS = {
+  'Content-Security-Policy': "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'Cache-Control': 'no-cache',
+}
+
+// STUN only tells a browser its public address. Add a TURN server here for networks that block direct connections.
+const iceServers = JSON.parse(process.env.ICE_SERVERS
+  ?? '[{"urls":["stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302"]}]')
+
+// Read once at startup, so a request path can never reach another file on disk.
+const dir = new URL('./public/', import.meta.url)
+const files = new Map(readdirSync(dir).map(name =>
+  ['/' + name, { body: readFileSync(new URL(name, dir)), type: `${TYPES[extname(name)]}; charset=utf-8` }]))
+files.set('/', files.get('/index.html'))
+
+// shortcut: rooms live in this process's memory, move them to shared storage before running several instances.
+const rooms = new Map()
+
+const write = (res, text) => res.writableEnded || res.write(text)
+const emit = (res, data) => write(res, `data: ${JSON.stringify(data)}\n\n`)
+const fail = (res, code) => res.writeHead(code, HEADERS).end()
+
+function listen(res, room, id, isHost) {
+  let r = rooms.get(room)
+  if (isHost) {
+    if (r && r.hostId !== id) return fail(res, 409)
+    if (!r) rooms.set(room, r = { hostId: id, peers: new Map() })
+    r.host?.end()
+    r.host = res
+  } else {
+    if (!r) return fail(res, 404)
+    if (r.peers.size >= MAX_PEERS) return fail(res, 429)
+    r.peers.get(id)?.end()
+    r.peers.set(id, res)
+  }
+  res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' })
+  emit(res, { iceServers })
+  const heartbeat = setInterval(() => write(res, ':\n\n'), 15_000)
+  res.on('close', () => {
+    clearInterval(heartbeat)
+    if (r.host === res) {
+      rooms.delete(room)
+      for (const peer of r.peers.values()) peer.end()
+    } else if (r.peers.get(id) === res) r.peers.delete(id)
+  })
+}
+
+async function relay(req, res, room, id, to) {
+  let msg = ''
+  req.setEncoding('utf8')
+  for await (const part of req) {
+    msg += part
+    if (msg.length > MAX_MESSAGE) return fail(res, 413)
+  }
+  const r = rooms.get(room)
+  if (to && r?.hostId === id && r.peers.has(to)) emit(r.peers.get(to), { msg })
+  else if (!to && r?.peers.has(id)) emit(r.host, { msg, from: id })
+  else return fail(res, 404)
+  fail(res, 204)
+}
+
+export const server = createServer((req, res) => {
+  if (!URL.canParse(req.url, 'http://localhost')) return fail(res, 400)
+  const { pathname, searchParams: q } = new URL(req.url, 'http://localhost')
+  if (pathname === '/signal') {
+    const room = q.get('room'), id = q.get('id')
+    if (!ID.test(room) || !ID.test(id)) return fail(res, 400)
+    if (req.method === 'GET') return listen(res, room, id, q.has('host'))
+    if (req.method === 'POST') return relay(req, res, room, id, q.get('to')).catch(() => res.destroy())
+    return fail(res, 405)
+  }
+  const file = files.get(pathname)
+  if (!file) return fail(res, 404)
+  res.writeHead(200, { ...HEADERS, 'Content-Type': file.type }).end(file.body)
+})
+
+if (import.meta.main ?? process.argv[1]?.endsWith('server.js')) {
+  const port = process.env.PORT ?? 3000
+  server.listen(port, () => console.log(`Drop-it is running at http://localhost:${port}`))
+}
