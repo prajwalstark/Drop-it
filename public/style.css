@@ -20,7 +20,7 @@ h1, h2, p, ul, dl, dd, figure { margin: 0; padding: 0; }
 ul { list-style: none; }
 h1, h2, dt, .logo, .picker strong, .drop-state, #pin { font-family: var(--display); font-weight: 700; text-wrap: balance; }
 a { color: inherit; text-underline-offset: .2em; }
-:focus-visible, .picker:has(:focus-visible) { outline: 3px solid var(--violet); outline-offset: 3px; }
+:focus-visible, .drop:not(.by-pointer) .picker:has(:focus-visible) span { outline: 3px solid var(--violet); outline-offset: 3px; }
 
 body[data-view=idle] [data-show]:not([data-show~=idle]),
 body[data-view=share] [data-show]:not([data-show~=share]),
@@ -55,10 +55,36 @@ header { grid-column: 1 / -1; display: flex; justify-content: space-between; ali
 }
 body:not([data-view=idle]) .drop { width: min(62%, 17rem); }
 .no-gl .drop { background: var(--tangerine); }
-.picker { display: grid; place-content: center; justify-items: center; gap: 1rem; width: 100%; height: 100%; border-radius: 50%; cursor: pointer; }
+.picker { display: grid; place-content: center; justify-items: center; gap: 1rem; width: 100%; height: 100%; padding-top: 32%; border-radius: 50%; cursor: pointer; transition: opacity .2s; }
+.hungry .picker { opacity: 0; }
 .picker input { position: absolute; opacity: 0; pointer-events: none; }
 .picker strong { font-size: clamp(1.5rem, 2.6vw, 2.25rem); line-height: 1.1; }
-.drop-state { font-size: 1.5rem; }
+.drop-state { font-size: 1.5rem; padding-top: 32%; }
+.no-gl .picker, .no-gl .drop-state { padding-top: 0; }
+
+/* Faces. 1em is the radius of the drop. */
+#faces { position: absolute; inset: 0; pointer-events: none; }
+.face { position: absolute; left: 0; top: 0; --eyes: -.48em; --mouth: -.25em; }
+.face.buddy { --eyes: -.16em; --mouth: .2em; --big: 1.55; }
+.face i { position: absolute; display: block; }
+.eye { left: -.2em; top: var(--eyes); width: .25em; height: .31em; margin: -.155em 0 0 -.125em; border-radius: 50%; background: #fff; scale: var(--big, 1); animation: blink 4.6s infinite; transition: height .3s var(--spring), margin .3s var(--spring); }
+.eye + .eye { left: .2em; }
+.buddy .eye { left: -.27em; animation-delay: -1.7s; }
+.buddy .eye + .eye { left: .27em; }
+.eye i { left: 50%; top: 50%; width: .15em; height: .18em; margin: -.09em 0 0 -.075em; border-radius: 50%; background: var(--aubergine); translate: var(--look); }
+.eye i::after { content: ""; position: absolute; right: 18%; top: 14%; width: 32%; height: 32%; border-radius: 50%; background: #fff; }
+.mouth { top: var(--mouth); width: .2em; height: .1em; border-radius: .03em .03em 1em 1em; background: var(--aubergine); overflow: hidden; translate: -50% -50%; scale: var(--big, 1); transition: width .35s var(--spring), height .35s var(--spring), top .35s var(--spring), border-radius .25s; }
+.mouth::after { content: ""; position: absolute; left: 20%; bottom: -35%; width: 60%; height: 70%; border-radius: 50%; background: #ff5d73; opacity: 0; transition: opacity .2s; }
+[data-mood=happy] .mouth { width: .34em; height: .19em; }
+[data-mood=hungry] .mouth { top: .24em; width: .78em; height: .66em; border-radius: 50%; }
+[data-mood=happy] .mouth::after, [data-mood=hungry] .mouth::after { opacity: 1; }
+[data-mood=hungry] .eye { height: .36em; }
+.buddy[data-mood=hungry] .mouth { top: .3em; width: .24em; height: .22em; animation: munch .45s infinite alternate ease-in-out; }
+[data-mood=sad] .mouth { width: .18em; height: .08em; border-radius: 1em 1em .03em .03em; }
+[data-mood=quiet] .mouth { width: .16em; height: .035em; border-radius: 1em; }
+[data-mood=quiet] .eye { height: .13em; margin-top: -.02em; overflow: hidden; }
+@keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.08); } }
+@keyframes munch { to { height: .13em; } }
 body[data-view=share] .picker strong { font-size: 1.375rem; }
 
 button, .picker span {

@@ -3,7 +3,7 @@ import { liquid } from './liquid.js'
 import { receive, share } from './peer.js'
 
 const $ = id => document.getElementById(id)
-const scene = liquid($('liquid'), $('drop'))
+const scene = liquid($('liquid'), $('drop'), $('faces'))
 const ROUTES = {
   local: 'Connected directly on the same network.',
   direct: 'Connected directly over the internet.',
@@ -46,6 +46,9 @@ document.addEventListener('click', e => {
 addEventListener('pointermove', e => { scene.state.pointer = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null })
 document.documentElement.addEventListener('pointerleave', () => { scene.state.pointer = null })
 $('drop').addEventListener('pointerdown', () => { scene.state.pressed = true })
+// Browsers show the focus ring on a file picker even after a mouse click, so keep it for keyboard use only.
+addEventListener('pointerdown', () => $('drop').classList.add('by-pointer'), true)
+addEventListener('keydown', () => $('drop').classList.remove('by-pointer'), true)
 for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { scene.state.pressed = false })
 
 // A phone that falls asleep drops the connection.
@@ -101,7 +104,7 @@ function startSharing() {
         : open.length ? `receiving, ${Math.floor(progress * 100)}%`
         : done ? `${count(done)} delivered`
         : 'connected')
-      return { node, linked: !!peer.route, busy: open.length > 0, progress }
+      return { id: node, node, linked: !!peer.route, busy: open.length > 0, progress }
     })
     if (peers.length !== $('peers').children.length || peers.some((p, i) => p.node !== $('peers').children[i])) {
       $('peers').replaceChildren(...peers.map(p => p.node))
@@ -168,7 +171,7 @@ function startSharing() {
 async function startReceiving() {
   document.body.dataset.view = 'receive'
   document.title = 'Files for you on Drop-it'
-  const peer = { linked: false, busy: false, inward: true, progress: 0 }
+  const peer = { id: 'sender', linked: false, busy: false, inward: true, progress: 0 }
   scene.state.peers = [peer]
   const rows = new Map()
   let ended = false
@@ -176,6 +179,7 @@ async function startReceiving() {
     $('receive-title').textContent = title
     $('receive-status').textContent = status
     $('drop-state').textContent = drop
+    scene.state.mood = { Locked: 'quiet', Offline: 'sad', Closed: 'sad', Blocked: 'sad' }[drop]
   }
 
   function update() {

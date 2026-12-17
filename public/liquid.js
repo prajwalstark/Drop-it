@@ -1,3 +1,5 @@
+import { createFaces } from './faces.js'
+
 // Draws the drops. Each receiver is a small drop that fuses with the main one once it is connected.
 const MAX = 24
 const FRAGMENT = `
@@ -92,8 +94,8 @@ export function createPainter(canvas) {
 
 const ANGLES = [-.6, .75, -1.7, 1.85, .05]
 
-export function liquid(canvas, anchor) {
-  const state = { peers: [], drag: null, pointer: null, pressed: false }
+export function liquid(canvas, anchor, layer) {
+  const state = { peers: [], drag: null, pointer: null, pressed: false, mood: null }
   const still = matchMedia('(prefers-reduced-motion: reduce)')
   const paint = createPainter(canvas)
   if (!paint) {
@@ -101,7 +103,9 @@ export function liquid(canvas, anchor) {
     return { state, splash() {} }
   }
 
+  const drawFaces = createFaces(layer)
   const springs = new Map() // drop name -> { at: [x, y, radius], speed: [x, y, radius] }
+  const cheers = new Map() // peer -> when its files arrived
   let splashed = -10, last = 0
 
   function frame(ms) {
@@ -122,15 +126,21 @@ export function liquid(canvas, anchor) {
       if (away < 1.5) targets.set('pointer', [x, y, R * .15])
       if (away < 1.5) targets.set('main', [cx + (x - cx) * .05, cy + (y - cy) * .05, targets.get('main')[2]])
     }
-    const beads = []
+    anchor.classList.toggle('hungry', !!state.drag)
+    const moods = new Map()
     state.peers.slice(0, ANGLES.length).forEach((peer, i) => {
-      const reach = R * (peer.linked ? 1.34 : 1.75)
-      const x = Math.cos(ANGLES[i]) * reach, y = Math.sin(ANGLES[i]) * reach
-      targets.set(i, [cx + x, cy + y, R * (.26 + .12 * peer.progress)])
-      for (let b = 0; b < 3 && peer.busy && !still.matches; b++) {
-        const along = (now * .7 + b / 3) % 1, t = peer.inward ? 1 - along : along
-        beads.push([cx + x * (.7 + t * .3), cy + y * (.7 + t * .3), R * .17 * Math.sin(along * Math.PI)])
-      }
+      const done = peer.linked && !peer.busy && peer.progress === 1
+      if (done && !cheers.has(peer.id)) { cheers.set(peer.id, now); splashed = now }
+      if (!done) cheers.delete(peer.id)
+      moods.set(i, done ? 'happy' : peer.busy && !peer.inward ? 'hungry' : 'calm')
+
+      // A receiver floats beside the main drop, leans in to take files, and hops once it has them.
+      const sway = still.matches ? 0 : Math.sin(now * .9 + i * 2) * .1
+      const hop = done && !still.matches ? Math.abs(Math.sin((now - cheers.get(peer.id)) * 7)) * Math.max(0, 1 - (now - cheers.get(peer.id)) / 1.6) : 0
+      const gulp = still.matches ? 0 : Math.sin(now * 7) * .05
+      const reach = R * (!peer.linked ? 1.75 : peer.busy ? 1.57 + gulp : 1.66)
+      const x = Math.cos(ANGLES[i] + sway) * reach, y = Math.sin(ANGLES[i] + sway) * reach - hop * R * .3
+      targets.set(i, [cx + x, cy + y, R * (.3 + .06 * peer.progress)])
     })
 
     for (const [name, { at }] of springs) if (!targets.has(name)) targets.set(name, [at[0], at[1], 0])
@@ -147,10 +157,25 @@ export function liquid(canvas, anchor) {
     }
 
     const main = springs.get('main').at
+    const cursor = state.drag ?? state.pointer
+    const shown = new Map()
+    for (const [name, { at }] of springs) if (name === 'main' || typeof name === 'number') {
+      const friend = name === 'main' ? springs.get(0)?.at : main
+      shown.set(name, {
+        at,
+        // Eyes follow the cursor. Without one, the drops look at each other, or just around.
+        look: cursor ? [cursor.x - box.left, cursor.y - box.top]
+          : friend ?? (still.matches ? at : [at[0] + Math.sin(now * .7) * R, at[1] + Math.sin(now * .43) * R * .6]),
+        mood: name !== 'main' ? moods.get(name) ?? 'sad'
+          : state.drag ? 'hungry' : now - splashed < 1.6 ? 'happy' : state.mood ?? 'calm',
+      })
+    }
+    drawFaces(shown)
+
     paint({
       width: box.width, height: box.height, scale: Math.min(devicePixelRatio, 1.5),
       time: still.matches ? 0 : now, radius: Math.max(main[2], 1),
-      drops: [...[...springs.values()].map(s => s.at), ...beads],
+      drops: [...springs.values()].map(s => s.at),
       ring: [main[0], main[1], still.matches ? 10 : now - splashed],
     })
   }
