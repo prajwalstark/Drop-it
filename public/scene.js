@@ -4,16 +4,17 @@ import * as THREE from './three.js'
 import { createPaper, planeGeometry } from './paper.js'
 import { buildGlobe, createPin, spot } from './globe.js'
 import { distance, guessPlace, loadWorld } from './place.js'
+import { createFilm, CROWD, flock as flockAt, hero, rush, visit } from './welcome.js'
 
 const CAMERA = 7, FLOCK = 170, MINIS = 4, RAD = Math.PI / 180
 const { clamp, lerp, smoothstep } = THREE.MathUtils
 
 function createSky() {
-  const uniforms = Object.fromEntries(Object.entries({ size: new THREE.Vector2(1, 1), middle: new THREE.Vector3(), time: 0, night: 0 }).map(([k, value]) => [k, { value }]))
+  const uniforms = Object.fromEntries(Object.entries({ size: new THREE.Vector2(1, 1), middle: new THREE.Vector3(), time: 0, night: 0, film: 0, hue: 0, deep: 0 }).map(([k, value]) => [k, { value }]))
   const sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false, uniforms,
     vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 1., 1.); }',
-    fragmentShader: `uniform vec2 size; uniform vec3 middle; uniform float time, night; varying vec2 at;
+    fragmentShader: `uniform vec2 size; uniform vec3 middle; uniform float time, night, film, hue, deep; varying vec2 at;
       float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       void main() {
         // Three soft colours that wander, so the sky is never quite the same
@@ -24,6 +25,14 @@ function createSky() {
         float d = length((at * size - middle.xy) / middle.z);
         day += vec3(.10, .10, .07) * exp(-d * 1.1);
         dark += vec3(.10, .13, .26) * exp(-d * 1.5);
+        // On the welcome page the whole sky turns from violet to cyan to pink, and glows around the globe
+        float turn = cos(hue + p.x * .9 + p.y * .5), cyan = smoothstep(.1, 1., turn), pink = smoothstep(.1, 1., -turn), glow = exp(-max(d - .9, 0.) * 1.5);
+        vec3 edge = mix(mix(vec3(.585, .610, .880), vec3(.505, .745, .855), cyan), vec3(.825, .690, .910), pink);
+        vec3 near = mix(mix(vec3(.685, .735, .960), vec3(.530, .890, .950), cyan), vec3(.790, .790, .990), pink);
+        day = mix(day, mix(mix(edge, near, glow), vec3(.470, .480, .830), deep * .42), film); // deeper behind white words
+        edge = mix(mix(vec3(.070, .070, .200), vec3(.030, .130, .230), cyan), vec3(.180, .070, .235), pink);
+        near = mix(mix(vec3(.150, .175, .420), vec3(.080, .320, .430), cyan), vec3(.330, .170, .470), pink);
+        dark = mix(dark, mix(edge, near, glow), film);
         vec2 q = at * size / 46., g = floor(q), f = fract(q) - .5; float h = hash(g);
         float star = step(.8, h) * smoothstep(.045, 0., length(f - vec2(hash(g + 3.), hash(g + 7.)) * .7 + .35)) * (.5 + .5 * sin(time * (1. + h) + h * 40.));
         gl_FragColor = vec4(mix(day, dark + star * .8, night) + (hash(at * size) - .5) / 180., 1.);
@@ -34,7 +43,8 @@ function createSky() {
   return { sky, uniforms }
 }
 
-// state is written by the app: { peers, drag, pointer, pressed, mood, night, letter: { from, files } }
+// state is written by the app: { welcome, caption, peers, drag, pointer, pressed, mood, night, letter: { from, files } }
+// welcome: the film of the welcome page is showing, caption: called with what to write over it
 export async function mount(canvas, anchor, state) {
   const still = matchMedia('(prefers-reduced-motion: reduce)')
   const [world, here] = await Promise.all([loadWorld(), guessPlace()])
@@ -72,6 +82,21 @@ export async function mount(canvas, anchor, state) {
   slot.position.set(0, -.07, .056)
   seal.add(wax, top, slot)
   scene.add(seal)
+
+  // The light behind the plane on the welcome page
+  const RIBBON = 60, ribbonAt = new THREE.BufferAttribute(new Float32Array(RIBBON * 6), 3).setUsage(THREE.DynamicDrawUsage), tint = [], strip = []
+  for (let i = 0; i < RIBBON; i++) {
+    const t = i / (RIBBON - 1), a = (1 - t) ** 1.6 * .62
+    tint.push(1, .78 - t * .12, .95, a, 1, .92 - t * .2, 1, a * .8)
+    if (i) strip.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1)
+  }
+  const ribbon = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }))
+  ribbon.geometry.setAttribute('position', ribbonAt)
+  ribbon.geometry.setAttribute('color', new THREE.Float32BufferAttribute(tint, 4))
+  ribbon.geometry.setIndex(strip)
+  ribbon.frustumCulled = false
+  scene.add(ribbon)
+  const film = createFilm(here), reel = { time: still.matches ? 7 : 0, left: 9, caption: null }
 
   // The way the plane takes: dots ahead of it and a line behind it
   const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .75 }), 90)
@@ -125,8 +150,9 @@ export async function mount(canvas, anchor, state) {
     return quaternion.setFromRotationMatrix(basis.makeBasis(X, Y, Z))
   }
   const to = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: 1, speed: 4, opacity: 1 }
-  const trip = { fold: 0, t: 0, flying: false, done: false, since: 0, met: 0 }
+  const trip = { fold: state.welcome ? 1 : 0, t: 0, flying: false, done: false, since: 0, met: 0 }
   const at = new THREE.Vector3(), next = new THREE.Vector3(), up = new THREE.Vector3(), axis = new THREE.Vector3(), tilt = new THREE.Euler()
+  const city = new THREE.Vector3(), skyward = new THREE.Vector3(), spare = new THREE.Vector3(), ahead = new THREE.Vector3()
   const ORBITS = [[.35, 0, .2], [-.5, 0, .45], [1.15, 0, -.25]].map(angles => new THREE.Quaternion().setFromEuler(new THREE.Euler(...angles)))
 
   let printed = '', last = 0, width = 0, height = 0, slow = 0, frames = 0, view = null, shown = false
@@ -153,6 +179,14 @@ export async function mount(canvas, anchor, state) {
     const { x: cx, y: cy, unit } = view
     const night = ease('night', state.night ? 1 : 0, dt, 2.6)
 
+    // ---- the welcome page
+    const showing = !!state.welcome, aspect = width / height
+    if (showing) { reel.left = 0; if (!still.matches) reel.time += dt }
+    else reel.left += still.matches ? 9 : dt
+    const shot = showing ? film.at(reel.time, aspect) : null
+    if (shot && shot.caption !== reel.caption) state.caption?.(reel.caption = shot.caption, shot[shot.caption])
+    const filmed = ease('filmed', showing ? 1 : 0, dt, 2.6), across = Math.min(1, aspect * .9)
+
     // ---- what is going on
     const peer = state.peers[0], incoming = !!peer?.inward, busy = state.peers.filter(p => p.busy)
     const { from, files = [] } = state.letter ?? {}
@@ -168,9 +202,9 @@ export async function mount(canvas, anchor, state) {
     const sealed = incoming && state.mood === 'quiet', lost = incoming && state.mood === 'sad'
     trip.met = incoming && peer.linked ? trip.met + dt : 0
     if (incoming && !trip.met) trip.fold = 1 // it arrives as a plane
-    const open = incoming ? (trip.met > 1.5 || still.matches && peer.linked) && !trip.flying && !sealed : !written || trip.since < .7
+    const open = showing ? false : incoming ? (trip.met > 1.5 || still.matches && peer.linked) && !trip.flying && !sealed : !written || trip.since < .7
     const folding = open ? 0 : 1
-    trip.fold = still.matches ? folding : clamp(trip.fold + Math.sign(folding - trip.fold) * Math.min(Math.abs(folding - trip.fold), dt / (incoming ? 1.7 : 2.6)), 0, 1)
+    trip.fold = still.matches ? folding : clamp(trip.fold + Math.sign(folding - trip.fold) * Math.min(Math.abs(folding - trip.fold), dt / (incoming ? 1.7 : written ? 2.6 : 1.5)), 0, 1)
     const airborne = trip.flying && trip.fold === 1
     if (airborne) {
       trip.t = still.matches ? goal : Math.min(1, trip.t + clamp((goal - trip.t) * (1 - Math.exp(-dt * 2.5)), 0, dt * .19))
@@ -192,19 +226,26 @@ export async function mount(canvas, anchor, state) {
 
     // ---- the globe: a horizon below the empty sheet, then the whole Earth
     const wide = !incoming && !written ? 1 : 0
-    const size = ease('size', wide ? 1.95 : .98, dt, 2.2)
-    globe.position.set(0, ease('low', wide ? -1.85 : -.16, dt, 2.2), ease('far', wide ? -2 : -1.1, dt, 2.2))
+    const pace = shot ? 1.7 : 2.2
+    const size = ease('size', shot?.size ?? (wide ? 1.95 : .98), dt, pace)
+    globe.position.set(ease('side', shot?.x ?? 0, dt, pace), ease('low', shot?.y ?? (wide ? -1.85 : -.16), dt, pace), ease('far', shot ? 0 : wide ? -2 : -1.1, dt, pace))
     globe.scale.setScalar(size)
-    origin.place(wide ? null : home)
+    origin.place(shot ? shot.city : wide ? null : home)
     const away = incoming && home && here && distance(home, here) > 60 ? here : null
     destination.place(incoming && !wide && away ? away : null)
     if (home && (trip.flying || trip.done)) setRoute(home, incoming ? away ?? { lat: home.lat + 9, lon: home.lon + 14 } : null)
-    if (airborne && route) turnTo(route.getPoint(clamp(trip.t, 0, 1), at).normalize(), dt, 2.4)
+    if (shot) {
+      facing.yaw = ease('yaw', shot.yaw, dt, 1.7)
+      facing.pitch = ease('pitch', shot.pitch, dt, 1.7)
+    } else if (airborne && route) turnTo(route.getPoint(clamp(trip.t, 0, 1), at).normalize(), dt, 2.4)
     else if (!wide && home) turnTo(incoming && away ? spot(home.lat, home.lon).add(spot(away.lat, away.lon)).normalize() : axis.copy(spot(home.lat, home.lon + Math.sin(now * .16) * 16)), dt, 1.6)
-    else facing.yaw += still.matches ? 0 : dt * .055
+    else {
+      facing.yaw += still.matches ? 0 : dt * .055
+      facing.pitch += (.25 - facing.pitch) * (still.matches ? 1 : 1 - Math.exp(-dt * 2.2))
+    }
     globe.rotation.set(facing.pitch, facing.yaw, 0)
     globe.updateMatrixWorld()
-    for (const mark of [origin, destination]) mark.update(now, at.copy(mark.pin.position).applyQuaternion(globe.quaternion).normalize().z, smoothstep(trip.fold, .5, 1))
+    for (const mark of [origin, destination]) mark.update(now, at.copy(mark.pin.position).applyQuaternion(globe.quaternion).normalize().z, shot ? 0 : smoothstep(trip.fold, .5, 1))
 
     const tracing = (trip.flying || (trip.done && ease('linger', trip.done ? 0 : 1, dt, .5) > .02)) && !!route
     trail.visible = dots.visible = tracing
@@ -224,7 +265,11 @@ export async function mount(canvas, anchor, state) {
 
     // ---- the letter, as a sheet or as a plane
     Object.assign(to, { opacity: 1, speed: 4 })
-    if (airborne && route) {
+    if (shot) { // around the globe, with a ribbon of light
+      to.scale = .052 * hero(shot.t, across, to.position, next)
+      aim(to.quaternion, next, up.copy(to.position).setZ(to.position.z - 9).negate().normalize(), .35 + Math.sin(now * 1.1) * .25)
+      to.speed = 30
+    } else if (airborne && route) {
       globe.localToWorld(route.getPoint(trip.t, at))
       globe.localToWorld(route.getPoint(Math.min(1, trip.t + .012), next))
       if (trip.t > .985) globe.localToWorld(route.getPoint(trip.t - .012, next)), next.sub(at).negate().add(at)
@@ -256,6 +301,17 @@ export async function mount(canvas, anchor, state) {
     paper.quaternion.slerp(to.quaternion, follow)
     paper.scale.setScalar(lerp(paper.scale.x, Math.max(to.scale, .001), follow))
     paper.visible = paper.scale.x > .01
+    ribbon.visible = filmed > .02 && paper.visible && (showing || ribbon.visible)
+    if (shot && ribbon.visible) {
+      for (let i = 0; i < RIBBON; i++) {
+        hero(shot.t, across, at, next, .02 + i * .011)
+        axis.crossVectors(next, up.set(0, 0, 1)).normalize().multiplyScalar(.018 + i * .0011)
+        ribbonAt.setXYZ(i * 2, at.x - axis.x, at.y - axis.y, at.z)
+        ribbonAt.setXYZ(i * 2 + 1, at.x + axis.x, at.y + axis.y, at.z)
+      }
+      ribbonAt.needsUpdate = true
+    }
+    ribbon.material.opacity = filmed ** 3 * smoothstep(paper.scale.x, .01, .05)
     fade(ease('opacity', to.opacity, dt, 2))
     fold(trip.fold)
 
@@ -279,8 +335,13 @@ export async function mount(canvas, anchor, state) {
       aim(m.mini.quaternion, next, at.normalize())
       m.mini.scale.setScalar(.085 * show)
     })
-    const rush = ease('rush', trip.done && eased.linger > .3 ? 3.4 : 1, dt, 1.4)
-    eased.flown = (eased.flown ?? 0) + (still.matches ? 0 : dt * rush)
+    const hurry = ease('hurry', trip.done && eased.linger > .3 ? 3.4 : 1, dt, 1.4)
+    eased.flown = (eased.flown ?? 0) + (still.matches ? 0 : dt * hurry)
+    const passing = showing ? reel.time / 2.6 : reel.left / 1.7
+    if (shot?.city) {
+      city.copy(spot(shot.city.lat, shot.city.lon, 1.05)).applyMatrix4(globe.matrixWorld)
+      skyward.copy(city).sub(globe.position).normalize()
+    }
     for (let i = 0; i < FLOCK; i++) {
       const n = j => { const v = Math.sin((i + 1) * j) * 43758.5453; return v - Math.floor(v) }
       const stream = i % 3, speed = .11 + n(3.1) * .035
@@ -289,8 +350,23 @@ export async function mount(canvas, anchor, state) {
       at.set(Math.cos(angle) * r, off * size, Math.sin(angle) * r).applyQuaternion(ORBITS[stream])
       next.set(-Math.sin(angle), Math.cos(now * .5 + i * 1.7) * .12, Math.cos(angle)).applyQuaternion(ORBITS[stream])
       dummy.position.copy(at).add(globe.position)
-      aim(dummy.quaternion, next, at.normalize(), Math.sin(now * .9 + i) * .35)
-      dummy.scale.setScalar(size * (.017 + n(4.4) * .014))
+      up.copy(at).normalize()
+      let scale = size * (.017 + n(4.4) * .014)
+      if (i < CROWD && passing < 1) {
+        scale = rush(i, passing, aspect, !showing, dummy.position, next)
+        up.set(-.5, .1, 1)
+      } else if (shot && i < CROWD) {
+        scale = shot.city ? visit(i, shot.since, shot.leaving, city, skyward, dummy.position, next) : 0
+        up.set(.3, 0, 1)
+      } else if (i < CROWD && reel.left < 4) scale *= smoothstep(reel.left, 2, 4)
+      else if (filmed > .01) {
+        scale = lerp(scale, flockAt(i, reel.time + reel.left, across, spare, ahead), filmed)
+        dummy.position.lerp(spare, filmed)
+        next.lerp(ahead, filmed)
+        up.lerp(spare.setZ(spare.z + 2).normalize(), filmed)
+      }
+      aim(dummy.quaternion, next, up, Math.sin(now * .9 + i) * .35)
+      dummy.scale.setScalar(Math.max(scale, 1e-5))
       dummy.updateMatrix()
       flock.setMatrixAt(i, dummy.matrix)
     }
@@ -298,14 +374,15 @@ export async function mount(canvas, anchor, state) {
 
     // ---- day and night
     uniforms.size.value.set(width, height)
-    uniforms.middle.value.set(cx, height - cy + globe.position.y * unit, unit * size)
+    uniforms.middle.value.set(cx + globe.position.x * unit, height - cy + globe.position.y * unit, unit * size)
     uniforms.time.value = now
-    uniforms.night.value = night
+    uniforms.night.value = ocean.material.uniforms.night.value = land.material.uniforms.night.value = night
+    uniforms.film.value = filmed
+    uniforms.hue.value = (reel.time - 19) / 7
+    uniforms.deep.value = ease('deep', shot?.caption ? 1 : 0, dt, 1.5)
     ambient.intensity = lerp(2.1, .95, night)
     sun.intensity = lerp(1.7, 1.5, night)
     blush.intensity = lerp(.45, .6, night)
-    ocean.material.color.setRGB(lerp(1, .36, night), lerp(1, .42, night), lerp(1, .66, night))
-    land.material.color.setRGB(lerp(1, .38, night), lerp(1, .62, night), lerp(1, .72, night))
     renderer.render(scene, camera)
   }
   renderer.setAnimationLoop(frame)

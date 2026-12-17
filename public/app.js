@@ -3,12 +3,13 @@ import { receive, share } from './peer.js'
 import { distance, findPlace, guessPlace, locatePlace } from './place.js'
 
 const $ = id => document.getElementById(id)
-const scene = { peers: [], drag: null, pointer: null, pressed: false, mood: null, night: false, letter: null }
+const scene = { welcome: !location.hash, caption: null, peers: [], drag: null, pointer: null, pressed: false, mood: null, night: false, letter: null }
 // Loaded on the side, so sharing works before the 3D scene is ready and without WebGL.
 import('./scene.js')
   .then(({ mount }) => mount($('scene'), $('drop'), scene))
   .then(() => document.documentElement.classList.add('in-3d'))
   .catch(error => { console.warn('Showing the simple version, the 3D scene could not start:', error.message) })
+  .finally(() => document.documentElement.classList.add('ready'))
 const ROUTES = {
   local: 'Connected directly on the same network.',
   direct: 'Connected directly over the internet.',
@@ -46,6 +47,12 @@ $('theme').onclick = () => {
 }
 applyTheme()
 
+// Switches between views with a short animation where the browser has it.
+function change(update) {
+  if (document.startViewTransition) document.startViewTransition(update).ready.catch(() => {}) // skipped, the view still changes
+  else update()
+}
+
 let noticeTimer
 function notice(text) {
   $('notice').textContent = text
@@ -75,11 +82,44 @@ for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type
 // A phone that falls asleep drops the connection.
 const stayAwake = () => document.hidden || navigator.wakeLock?.request('screen').catch(() => {})
 
+// ---- the welcome page: a film with words over it, and the way into the transfer page
+// Each word is its own element, so they can come in one after the other.
+function setWords(node, text) {
+  const words = text.split(' ').map((word, i) => {
+    const span = el('span', { textContent: word })
+    span.style.setProperty('--i', i)
+    return span
+  })
+  node.replaceChildren(...words.flatMap(span => [span, ' ']))
+}
+scene.caption = (caption, place) => {
+  if (place) {
+    setWords($('city-lead'), caption === 'home' ? 'Your plane could take off from' : 'and land in')
+    setWords($('city-name'), [place.city, place.country].filter(Boolean).join(', '))
+    $('city-name').offsetWidth // so the new words start out hidden
+  }
+  $('welcome').dataset.caption = caption
+}
+function enter() {
+  if (!scene.welcome) return
+  scene.welcome = false
+  history.pushState(null, '', '#send') // Back returns to the welcome page
+  document.documentElement.classList.add('landing')
+  change(() => {
+    if (document.body.dataset.view === 'welcome') document.body.dataset.view = 'idle' // a dropped file can be faster
+    $('picker').focus({ preventScroll: true })
+  })
+}
+for (const line of $('welcome').querySelectorAll('h1 span')) setWords(line, line.textContent)
+$('host').textContent = location.host
+$('enter').onclick = enter
+
 const secret = location.hash.slice(1)
 if (/^[\w-]{22}$/.test(secret)) startReceiving()
 else startSharing()
 
 function startSharing() {
+  if (!scene.welcome) document.body.dataset.view = 'idle'
   const files = new Map()
   let session, queued
 
@@ -149,8 +189,7 @@ function startSharing() {
         $('drop-action').textContent = 'Add files'
         drawFiles()
       }
-      if (document.startViewTransition) document.startViewTransition(open)
-      else open()
+      change(open)
       const place = savedPlace() ?? await guessPlace().catch(() => null)
       session = await share(files, redraw)
       setPlace(place)
@@ -210,7 +249,7 @@ function startSharing() {
   $('from-remove').onclick = async () => keepPlace(session.from ? 'none' : await guessPlace().catch(() => 'none'))
 
   $('picker').onchange = e => { add([...e.target.files]); e.target.value = '' }
-  addEventListener('dragover', e => { e.preventDefault(); scene.drag = { x: e.clientX, y: e.clientY }; $('drop').classList.add('over') })
+  addEventListener('dragover', e => { e.preventDefault(); enter(); scene.drag = { x: e.clientX, y: e.clientY }; $('drop').classList.add('over') })
   const endDrag = () => { scene.drag = null; $('drop').classList.remove('over') }
   addEventListener('dragleave', e => { if (!e.relatedTarget) endDrag() })
   addEventListener('drop', e => {

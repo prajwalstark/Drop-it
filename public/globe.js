@@ -6,30 +6,36 @@ export const spot = (lat, lon, radius = 1) => new THREE.Vector3(Math.cos(lat * R
 
 const noise = (a, b, c = 0) => { const n = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return n - Math.floor(n) }
 
-function faceted(corners, shade) {
-  const geometry = new THREE.BufferGeometry(), colors = [], color = new THREE.Color()
+// Every facet has one colour, from shade to lit by how much it faces the light at the upper left.
+function faceted(corners, tones) {
+  const geometry = new THREE.BufferGeometry(), tone = []
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(corners, 3))
-  for (let i = 0; i < corners.length; i += 9) {
-    shade(color, noise(corners[i], corners[i + 4], corners[i + 8]))
-    for (let k = 0; k < 3; k++) colors.push(color.r, color.g, color.b)
-  }
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  for (let i = 0; i < corners.length; i += 9) tone.push(...Array(3).fill(noise(corners[i], corners[i + 4], corners[i + 8]) - .5))
+  geometry.setAttribute('tone', new THREE.Float32BufferAttribute(tone, 1))
   geometry.computeVertexNormals()
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .88 }))
-  return mesh
+  const colors = Object.fromEntries(Object.entries(tones).map(([name, rgb]) => [name, { value: new THREE.Vector3(...rgb).divideScalar(255) }]))
+  return new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+    uniforms: { ...colors, night: { value: 0 } },
+    vertexShader: `attribute float tone; varying float light;
+      void main() { light = dot(normalize(normalMatrix * normal), normalize(vec3(-.78, .38, .5))) + tone * .22; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `uniform vec3 shade, middle, lit, shadeNight, litNight; uniform float night; varying float light;
+      void main() {
+        vec3 day = mix(mix(shade, middle, smoothstep(-.35, .5, light)), lit, smoothstep(.5, 1., light));
+        gl_FragColor = vec4(mix(day, mix(shadeNight, litNight, smoothstep(-.3, 1., light)), night), 1.);
+      }`,
+  }))
 }
 
 export function buildGlobe({ points, triangles }) {
   const globe = new THREE.Group()
 
-  const ball = new THREE.IcosahedronGeometry(1, 7).attributes.position, sea = []
+  const ball = new THREE.IcosahedronGeometry(1, 5).attributes.position, sea = []
   for (let i = 0; i < ball.count; i++) { // nudge each point, the same way wherever it is shared
     const [x, y, z] = [ball.getX(i), ball.getY(i), ball.getZ(i)], key = [x, y, z].map(v => Math.round(v * 500))
-    const v = new THREE.Vector3(x + (noise(...key) - .5) * .085, y + (noise(key[1], key[2], key[0]) - .5) * .085, z + (noise(key[2], key[0], key[1]) - .5) * .085)
+    const v = new THREE.Vector3(x + (noise(...key) - .5) * .11, y + (noise(key[1], key[2], key[0]) - .5) * .11, z + (noise(key[2], key[0], key[1]) - .5) * .11)
     sea.push(...v.normalize().multiplyScalar(.985 + noise(key[0], key[2]) * .012).toArray())
   }
-  const deep = new THREE.Color(0x9c9fdc), shallow = new THREE.Color(0xb7c0ec)
-  const ocean = faceted(sea, (c, n) => c.copy(deep).lerp(shallow, n))
+  const ocean = faceted(sea, { shade: [130, 121, 199], middle: [143, 155, 221], lit: [172, 203, 244], shadeNight: [30, 30, 84], litNight: [74, 92, 176] })
 
   const top = [], low = []
   for (let i = 0; i < points.length; i += 3) {
@@ -50,8 +56,7 @@ export function buildGlobe({ points, triangles }) {
     const [a, b] = edge
     for (const v of [top[a], low[a], low[b], top[a], low[b], top[b]]) ground.push(...v.toArray())
   }
-  const mint = new THREE.Color(0x8fd6cf), pale = new THREE.Color(0xb9ebe0)
-  const land = faceted(ground, (c, n) => c.copy(mint).lerp(pale, n))
+  const land = faceted(ground, { shade: [105, 146, 212], middle: [126, 184, 218], lit: [157, 240, 227], shadeNight: [32, 66, 112], litNight: [104, 206, 200] })
   globe.add(ocean, land)
   return { globe, ocean, land }
 }

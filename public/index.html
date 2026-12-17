@@ -13,17 +13,27 @@
   <script type="module" src="/app.js"></script>
   <script type="module" src="/page.js"></script>
 </head>
-<body data-view="idle">
+<body data-view="welcome">
   <main class="stage" id="top">
     <canvas id="scene" aria-hidden="true"></canvas>
 
     <header>
       <a class="logo" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M30 3 2 14l9 4Z"/><path d="m30 3-19 15 1 10 5-7Z" opacity=".55"/><path d="M30 3 17 21l8 4Z" opacity=".85"/></svg>Drop-it</a>
-      <a href="#how">How it works</a>
+      <a href="#how" data-show="idle share receive">How it works</a>
       <button type="button" id="theme" class="round">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path class="moon" d="M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500Z"/><g class="sun"><circle cx="12" cy="12" r="4.200"/><path d="M12 2.500v2.600M12 18.900v2.600M2.500 12h2.600M18.900 12h2.600M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/></g></svg>
       </button>
     </header>
+
+    <section class="welcome" id="welcome" data-show="welcome" data-caption="title">
+      <div class="title">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M30 3 2 14l9 4Z"/><path d="m30 3-19 15 1 10 5-7Z" opacity=".55"/><path d="M30 3 17 21l8 4Z" opacity=".85"/></svg>
+        <h1><span class="words">Send files of any size</span> <span class="words">straight from your device to theirs</span></h1>
+      </div>
+      <p class="city" aria-hidden="true"><span class="words" id="city-lead"></span><strong class="words" id="city-name"></strong></p>
+      <button type="button" id="enter">Send a file</button>
+      <p class="phone">Open it on your phone at<br><strong id="host"></strong></p>
+    </section>
 
     <div class="side">
       <section class="intro" data-show="idle">
@@ -135,7 +145,7 @@
       <li><h3>No account</h3><p>Nothing to sign up for and nothing to install. The link opens in the browser they already have.</p></li>
     </ul>
     <a class="again" href="#top" data-show="idle share">Send a file</a>
-    <a class="again" href="/" data-show="receive">Send a file</a>
+    <a class="again" href="/#send" data-show="receive">Send a file</a>
     <p class="credits">Map from Natural Earth. City names from <a href="https://www.geonames.org">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</p>
   </section>
 </body>
