@@ -3,6 +3,8 @@ import { readdirSync } from 'node:fs'
 import { get } from 'node:http'
 import { after, before, test } from 'node:test'
 import { server } from './server.js'
+import { createFilm, LENGTH } from './public/welcome.js'
+import { spot } from './public/globe.js'
 import { deriveKey, randomId, randomPin, roomFor, seal, unseal } from './public/crypto.js'
 
 let base
@@ -78,4 +80,22 @@ test('the video can be fetched in parts', async () => {
   assert.deepEqual(await part('bytes=0-1'), [206, `bytes 0-1/${size}`, 2])
   assert.deepEqual(await part(`bytes=${size - 5}-`), [206, `bytes ${size - 5}-${size - 1}/${size}`, 5])
   assert.deepEqual(await part(`bytes=${size}-`), [416, `bytes */${size}`, 0])
+})
+
+test('the welcome film never jumps and shows each city facing the viewer', () => {
+  const film = createFilm({ city: 'Kolkata', country: 'India', lat: 22.57, lon: 88.36 }), seen = new Set()
+  let before
+  for (let time = 0; time < LENGTH * 4; time += .05) {
+    const shot = film.at(time, 16 / 9)
+    if (before) for (const key of ['x', 'y', 'size', 'yaw', 'pitch']) assert.ok(Math.abs(shot[key] - before[key]) < .12, `${key} jumps at ${time}`)
+    if (before) assert.ok(shot.yaw >= before.yaw, 'the Earth turns one way')
+    before = shot
+    const place = shot[shot.caption]
+    if (!place) continue
+    seen.add(place.city)
+    // the same turns as globe.rotation.set(pitch, yaw, 0)
+    const { x, y, z } = spot(place.lat, place.lon), side = x * Math.sin(-shot.yaw) + z * Math.cos(shot.yaw)
+    assert.ok(y * Math.sin(shot.pitch) + side * Math.cos(shot.pitch) > .35, `${place.city} is in view`)
+  }
+  assert.ok(seen.size >= 5) // another city each round
 })

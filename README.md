@@ -10,7 +10,7 @@ Needs Node 20 or newer. There is nothing to install.
 npm start
 ```
 
-Open http://localhost:3000. `npm test` checks the server and the encryption.
+Open http://localhost:3000. `npm test` checks the server, the encryption and the welcome film.
 
 ## How it works
 
@@ -27,6 +27,7 @@ The sender's city and country are printed on the plane. The first guess comes fr
 
 ## The 3D scene
 
+- `public/welcome.js` is the film on the welcome page: which shot comes when, and where the flocks fly. It is drawn live, not a video file. `/#send` skips it, and so do links to files.
 - `public/scene.js` runs the scene, `public/paper.js` folds the sheet, `public/globe.js` builds the Earth and `public/place.js` finds the city.
 - `public/three.js` holds only the parts of [three.js](https://threejs.org) that the scene uses. After using a new `THREE.` name, run `sh three-build.sh`.
 - `data/build.mjs` makes `public/world.json` and `public/cities.txt` from [Natural Earth](https://www.naturalearthdata.com) (public domain), [GeoNames](https://www.geonames.org) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and the tz database (public domain). Keep the GeoNames credit at the bottom of the page.
