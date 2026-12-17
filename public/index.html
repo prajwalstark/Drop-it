@@ -9,9 +9,10 @@
   <link rel="icon" href="/icon.svg">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
+  <script type="module" src="/page.js"></script>
 </head>
 <body data-view="idle">
-  <main class="stage">
+  <main class="stage" id="top">
     <canvas id="liquid" aria-hidden="true"></canvas>
 
     <header>
@@ -76,31 +77,45 @@
     <p id="notice" role="alert"></p>
   </main>
 
-  <section class="how" id="how">
-    <h2>Nothing in the middle</h2>
-    <div class="routes">
-      <figure>
-        <svg viewBox="0 0 520 120" aria-hidden="true">
-          <path d="M60 60H460" class="wire"/>
-          <circle cx="60" cy="60" r="34" class="plain"/><rect x="208" y="14" width="104" height="92" rx="14" class="server"/>
-          <path d="M228 45h64M228 75h64" class="slot"/><circle cx="460" cy="60" r="34" class="plain"/>
-        </svg>
-        <figcaption>Most file sharing uploads a copy to a server, and the other person downloads it from there.</figcaption>
-      </figure>
-      <figure>
-        <svg viewBox="0 0 520 120" aria-hidden="true">
-          <path d="M60 14C110 14 150 48 260 48S410 14 460 14a46 46 0 0 1 0 92C410 106 370 72 260 72S110 106 60 106a46 46 0 0 1 0-92Z" class="juice"/>
-        </svg>
-        <figcaption>Drop-it connects the two browsers, and the file goes from one to the other.</figcaption>
-      </figure>
+  <section class="demo" id="how">
+    <h2>Watch a file cross over</h2>
+    <div class="player">
+      <video id="demo" src="/demo.mp4" poster="/demo.jpg" width="1440" height="1080" muted loop playsinline preload="none"
+        aria-label="A file is dropped on a laptop and flows straight through its edge into a phone."></video>
+      <button type="button" id="demo-toggle">Play</button>
     </div>
+    <ol class="steps" id="steps">
+      <li><button type="button" data-at="0"><b>Drop your files</b><span><span>They stay on your device. Drop-it only notes what they’re called and how big they are.</span></span></button></li>
+      <li><button type="button" data-at="2.4"><b>Send the link</b><span><span>Use any chat or email. Add a PIN if the files are private, and send it some other way.</span></span></button></li>
+      <li><button type="button" data-at="5.2"><b>They unlock it</b><span><span>The right PIN opens the files. After 10 wrong tries the link locks until you make a new PIN.</span></span></button></li>
+      <li><button type="button" data-at="7.1"><b>It flows across</b><span><span>The two browsers connect directly and save the file to disk as it arrives.</span></span></button></li>
+      <li><button type="button" data-at="11"><b>Close the tab</b><span><span>The link stops working. What they saved is theirs, and no copy is left in between.</span></span></button></li>
+    </ol>
+  </section>
+
+  <section class="size">
+    <svg class="surface" viewBox="0 0 1440 120" preserveAspectRatio="none" aria-hidden="true"><path d="M0 70C160 10 300 10 470 58s290 62 480 14 330-66 490-12v61H0Z"/></svg>
+    <h2><label for="size">How big is your file?</label></h2>
+    <p class="amount"><output id="amount" for="size"></output></p>
+    <input type="range" id="size" min="0" max="6" step="0.01" value="3.62">
+    <p class="like" id="like"></p>
     <dl>
-      <div><dt>Any size, any number</dt><dd>With no upload there is no upload limit. The receiver needs enough free disk space, and large files count towards both data plans.</dd></div>
-      <div><dt>The shortest route</dt><dd>WebRTC looks for the most direct path between the two devices. On the same Wi-Fi, files usually never leave the building.</dd></div>
-      <div><dt>Encrypted between browsers</dt><dd>Your browser encrypts every transfer with DTLS. The key that protects the connection sits in the part of the link that is never sent to our server.</dd></div>
-      <div><dt>Gone when you close the tab</dt><dd>Files are read from your device only while they are being sent. Close the tab and the link stops working.</dd></div>
-      <div><dt>Light to run</dt><dd>No storage servers hold copies of your files, so none need to be powered and cooled for them.</dd></div>
+      <div><dt>On the same Wi-Fi</dt><dd id="wifi"></dd></div>
+      <div><dt>From home fibre</dt><dd id="fibre"></dd></div>
+      <div><dt>From a phone on 4G</dt><dd id="mobile"></dd></div>
     </dl>
+    <p class="note">There is no size limit, only time and free disk space. Estimates assume 200, 50 and 10 Mbit/s. Your own connection may be faster or slower.</p>
+  </section>
+
+  <section class="facts">
+    <ul id="facts">
+      <li><h3>The shortest route</h3><p>The two devices look for the most direct path between them. On the same Wi-Fi, files usually never leave the building.</p></li>
+      <li><h3>Encrypted all the way</h3><p>Your browser encrypts every transfer. The key sits in the part of the link that is never sent to our server.</p></li>
+      <li><h3>No copies kept</h3><p>There is no storage server, so there is nothing to leak later and nothing to keep powered and cooled.</p></li>
+      <li><h3>No account</h3><p>Nothing to sign up for and nothing to install. The link opens in the browser they already have.</p></li>
+    </ul>
+    <a class="again" href="#top" data-show="idle share">Send a file</a>
+    <a class="again" href="/" data-show="receive">Send a file</a>
   </section>
 </body>
 </html>

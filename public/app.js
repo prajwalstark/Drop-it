@@ -34,7 +34,19 @@ function notice(text) {
 
 let transferring = () => false
 addEventListener('beforeunload', e => { if (transferring()) e.preventDefault() })
-addEventListener('hashchange', () => { if (location.hash !== '#how') location.reload() })
+addEventListener('hashchange', () => location.reload())
+// Scroll without touching the address, because for a receiver the part after # is the key to the files.
+document.addEventListener('click', e => {
+  const target = e.target.closest('a[href^="#"]')?.hash.slice(1)
+  if (!target) return
+  e.preventDefault()
+  $(target).scrollIntoView()
+})
+
+addEventListener('pointermove', e => { scene.state.pointer = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null })
+document.documentElement.addEventListener('pointerleave', () => { scene.state.pointer = null })
+$('drop').addEventListener('pointerdown', () => { scene.state.pressed = true })
+for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { scene.state.pressed = false })
 
 // A phone that falls asleep drops the connection.
 const stayAwake = () => document.hidden || navigator.wakeLock?.request('screen').catch(() => {})
@@ -47,18 +59,24 @@ function startSharing() {
   const files = new Map()
   let session, queued
 
-  function draw() {
-    queued = null
-    if (!session) return
+  const rows = new WeakMap() // peer -> its list item, reused so the progress bar can glide
+
+  // Only when the files change, so a running transfer doesn't rebuild the list under the pointer.
+  function drawFiles() {
     $('share-title').textContent = `${count(files.size)} ready to send`
-    $('files').replaceChildren(...[...files].map(([id, file]) => el('li', {},
+    for (const row of [...$('files').children]) if (!files.has(row.id)) row.remove()
+    for (const [id, file] of files) if (!$(id)) $('files').append(el('li', { id },
       el('b', { textContent: file.name }),
       el('small', { textContent: formatSize(file.size) }),
       el('button', {
         type: 'button', className: 'quiet', textContent: 'Remove', ariaLabel: `Remove ${file.name}`,
-        onclick() { files.delete(id); session.filesChanged(); draw() },
-      }))))
+        onclick() { files.delete(id); session.filesChanged(); drawFiles() },
+      })))
+  }
 
+  function draw() {
+    queued = null
+    if (!session) return
     $('lock').checked = !!session.pin
     $('pin-box').hidden = !session.pin
     $('pin').textContent = session.pin
@@ -69,22 +87,29 @@ function startSharing() {
     const peers = [...session.peers.values()].map((peer, i) => {
       const open = peer.jobs.filter(job => job.open)
       const done = peer.jobs.filter(job => job.size === job.acked).length
-      return { name: `Receiver ${i + 1}`, route: peer.route, open, done, failed: peer.jobs.some(job => job.failed),
-        progress: open.length ? sum(open, 'acked') / (sum(open, 'size') || 1) : Number(done > 0) }
+      const progress = open.length ? sum(open, 'acked') / (sum(open, 'size') || 1) : Number(done > 0)
+      if (!rows.has(peer)) {
+        const label = el('span'), bar = el('progress', { value: 0 })
+        rows.set(peer, { node: el('li', {}, label, bar), label, bar })
+      }
+      const { node, label, bar } = rows.get(peer)
+      bar.hidden = !open.length
+      bar.value = progress
+      bar.ariaLabel = `Receiver ${i + 1}`
+      label.textContent = `Receiver ${i + 1}: ` + (!peer.route ? 'connecting'
+        : peer.jobs.some(job => job.failed) ? 'stopped because a file was moved or changed. Remove it and add it again.'
+        : open.length ? `receiving, ${Math.floor(progress * 100)}%`
+        : done ? `${count(done)} delivered`
+        : 'connected')
+      return { node, linked: !!peer.route, busy: open.length > 0, progress }
     })
-    $('peers').replaceChildren(...peers.map(peer => {
-      const text = !peer.route ? 'connecting'
-        : peer.failed ? 'stopped because a file was moved or changed. Remove it and add it again.'
-        : peer.open.length ? `receiving, ${Math.floor(peer.progress * 100)}%`
-        : peer.done ? `${count(peer.done)} delivered`
-        : 'connected'
-      return el('li', {}, `${peer.name}: ${text}`,
-        ...peer.open.length ? [el('progress', { value: peer.progress, ariaLabel: peer.name })] : [])
-    }))
+    if (peers.length !== $('peers').children.length || peers.some((p, i) => p.node !== $('peers').children[i])) {
+      $('peers').replaceChildren(...peers.map(p => p.node))
+    }
     $('share-status').textContent = !session.online ? 'Reconnecting. New people can’t join until this is back.'
       : peers.length ? 'Keep this tab open until everyone has their files.'
       : 'Waiting for someone to open the link. Keep this tab open.'
-    scene.state.peers = peers.map(p => ({ linked: !!p.route, busy: p.open.length > 0, progress: p.progress }))
+    scene.state.peers = peers
   }
   const redraw = () => { queued ??= requestAnimationFrame(draw) }
   transferring = () => [...session?.peers.values() ?? []].some(peer => peer.jobs.some(job => job.open))
@@ -94,15 +119,21 @@ function startSharing() {
     for (const file of list) files.set(randomId(), file)
     scene.splash()
     if (!session) {
-      document.body.dataset.view = 'share'
-      $('drop-title').textContent = 'Drop more'
-      $('drop-action').textContent = 'Add files'
+      const open = () => {
+        document.body.dataset.view = 'share'
+        $('drop-title').textContent = 'Drop more'
+        $('drop-action').textContent = 'Add files'
+        drawFiles()
+      }
+      if (document.startViewTransition) document.startViewTransition(open)
+      else open()
       session = await share(files, redraw)
       $('link').value = `${location.origin}/#${session.secret}`
       stayAwake()
       document.addEventListener('visibilitychange', stayAwake)
     }
     session.filesChanged()
+    drawFiles()
     draw()
   }
 
@@ -119,7 +150,9 @@ function startSharing() {
   })
 
   const copy = (button, text) => {
+    if (button.textContent === 'Copied') return
     const label = button.textContent
+    button.style.minWidth = `${button.offsetWidth}px`
     navigator.clipboard.writeText(text()).then(() => {
       button.textContent = 'Copied'
       setTimeout(() => { button.textContent = label }, 1500)

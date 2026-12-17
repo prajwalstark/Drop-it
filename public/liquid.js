@@ -50,75 +50,109 @@ void main() {
   gl_FragColor = vec4(color, 1.);
 }`
 
-export function liquid(canvas, anchor) {
-  const state = { peers: [], drag: null }
-  const still = matchMedia('(prefers-reduced-motion: reduce)')
+// Returns a function that paints one frame, or null without WebGL. The demo video in /video uses it too.
+export function createPainter(canvas) {
   const gl = canvas.getContext('webgl')
-  const program = gl?.createProgram()
-  for (const [type, source] of gl ? [
+  if (!gl) return null
+  const program = gl.createProgram()
+  for (const [type, source] of [
     [gl.VERTEX_SHADER, 'attribute vec2 at; void main() { gl_Position = vec4(at, 0., 1.); }'],
-    [gl.FRAGMENT_SHADER, FRAGMENT]] : []) {
+    [gl.FRAGMENT_SHADER, FRAGMENT]]) {
     const shader = gl.createShader(type)
     gl.shaderSource(shader, source)
     gl.compileShader(shader)
     gl.attachShader(program, shader)
   }
-  gl?.linkProgram(program)
-  if (!gl?.getProgramParameter(program, gl.LINK_STATUS)) {
-    document.documentElement.classList.add('no-gl')
-    return { state, splash() {} }
-  }
+  gl.linkProgram(program)
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null
   gl.useProgram(program)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
-  gl.enableVertexAttribArray(gl.getAttribLocation(program, 'at'))
-  gl.vertexAttribPointer(gl.getAttribLocation(program, 'at'), 2, gl.FLOAT, false, 0, 0)
-  const at = name => gl.getUniformLocation(program, name)
-  const uniforms = { size: at('size'), time: at('time'), R: at('R'), scale: at('scale'), drops: at('drops'), ring: at('ring') }
+  const at = gl.getAttribLocation(program, 'at')
+  gl.enableVertexAttribArray(at)
+  gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0)
+  const u = Object.fromEntries(['size', 'time', 'R', 'scale', 'drops', 'ring']
+    .map(name => [name, gl.getUniformLocation(program, name)]))
 
-  const ANGLES = [-.6, .75, -1.7, 1.85, .05]
-  const eased = new Map() // drop name -> [x, y, radius]
-  let splashed = -10
+  return ({ width, height, scale, time, radius, drops, ring }) => {
+    const w = Math.round(width * scale), h = Math.round(height * scale)
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
+    gl.viewport(0, 0, w, h)
+    const data = new Float32Array(MAX * 3)
+    data.set(drops.slice(0, MAX).flat())
+    gl.uniform2f(u.size, w, h)
+    gl.uniform1f(u.time, time)
+    gl.uniform1f(u.R, radius)
+    gl.uniform1f(u.scale, scale)
+    gl.uniform3fv(u.drops, data)
+    gl.uniform3f(u.ring, ...ring)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+  }
+}
+
+const ANGLES = [-.6, .75, -1.7, 1.85, .05]
+
+export function liquid(canvas, anchor) {
+  const state = { peers: [], drag: null, pointer: null, pressed: false }
+  const still = matchMedia('(prefers-reduced-motion: reduce)')
+  const paint = createPainter(canvas)
+  if (!paint) {
+    document.documentElement.classList.add('no-gl')
+    return { state, splash() {} }
+  }
+
+  const springs = new Map() // drop name -> { at: [x, y, radius], speed: [x, y, radius] }
+  let splashed = -10, last = 0
 
   function frame(ms) {
-    const now = ms / 1000, speed = still.matches ? 1 : .09
-    const box = canvas.getBoundingClientRect(), a = anchor.getBoundingClientRect()
-    if (box.bottom > 0) {
-      const scale = Math.min(devicePixelRatio, 1.5)
-      const w = Math.round(box.width * scale), h = Math.round(box.height * scale)
-      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h) }
-
-      const R0 = a.width / 2, cx = a.left + R0 - box.left, cy = a.top + a.height / 2 - box.top
-      const targets = new Map([['main', [cx, cy, R0 * (state.drag ? 1.06 : 1)]]])
-      if (state.drag) targets.set('drag', [state.drag.x - box.left, state.drag.y - box.top, R0 * .2])
-      const beads = []
-      state.peers.slice(0, ANGLES.length).forEach((peer, i) => {
-        const reach = R0 * (peer.linked ? 1.34 : 1.75)
-        const x = Math.cos(ANGLES[i]) * reach, y = Math.sin(ANGLES[i]) * reach
-        targets.set(i, [cx + x, cy + y, R0 * (.26 + .12 * peer.progress)])
-        for (let b = 0; b < 3 && peer.busy && !still.matches; b++) {
-          const along = (now * .7 + b / 3) % 1, t = peer.inward ? 1 - along : along
-          beads.push([cx + x * (.7 + t * .3), cy + y * (.7 + t * .3), R0 * .17 * Math.sin(along * Math.PI)])
-        }
-      })
-      for (const name of eased.keys()) if (!targets.has(name)) eased.delete(name)
-      for (const [name, target] of targets) {
-        const from = eased.get(name) ?? (name === 'main' ? target : [target[0], target[1], 0])
-        eased.set(name, from.map((v, i) => v + (target[i] - v) * speed))
-      }
-
-      const drops = new Float32Array(MAX * 3)
-      drops.set([...eased.values(), ...beads].slice(0, MAX).flat())
-      const main = eased.get('main')
-      gl.uniform2f(uniforms.size, w, h)
-      gl.uniform1f(uniforms.time, still.matches ? 0 : now)
-      gl.uniform1f(uniforms.R, main[2])
-      gl.uniform1f(uniforms.scale, scale)
-      gl.uniform3fv(uniforms.drops, drops)
-      gl.uniform3f(uniforms.ring, main[0], main[1], still.matches ? 10 : now - splashed)
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
-    }
     requestAnimationFrame(frame)
+    const now = ms / 1000, dt = Math.min(now - last, 1 / 30)
+    last = now
+    const box = canvas.getBoundingClientRect()
+    if (box.bottom <= 0) return
+
+    const a = anchor.getBoundingClientRect()
+    const R = a.width / 2, cx = a.left + R - box.left, cy = a.top + a.height / 2 - box.top
+    const targets = new Map([['main', [cx, cy, R * (state.drag ? 1.06 : state.pressed ? .94 : 1)]]])
+    if (state.drag) targets.set('drag', [state.drag.x - box.left, state.drag.y - box.top, R * .2])
+    else if (state.pointer && !still.matches) {
+      // The surface reaches for a nearby cursor.
+      const x = state.pointer.x - box.left, y = state.pointer.y - box.top
+      const away = Math.hypot(x - cx, y - cy) / R
+      if (away < 1.5) targets.set('pointer', [x, y, R * .15])
+      if (away < 1.5) targets.set('main', [cx + (x - cx) * .05, cy + (y - cy) * .05, targets.get('main')[2]])
+    }
+    const beads = []
+    state.peers.slice(0, ANGLES.length).forEach((peer, i) => {
+      const reach = R * (peer.linked ? 1.34 : 1.75)
+      const x = Math.cos(ANGLES[i]) * reach, y = Math.sin(ANGLES[i]) * reach
+      targets.set(i, [cx + x, cy + y, R * (.26 + .12 * peer.progress)])
+      for (let b = 0; b < 3 && peer.busy && !still.matches; b++) {
+        const along = (now * .7 + b / 3) % 1, t = peer.inward ? 1 - along : along
+        beads.push([cx + x * (.7 + t * .3), cy + y * (.7 + t * .3), R * .17 * Math.sin(along * Math.PI)])
+      }
+    })
+
+    for (const [name, { at }] of springs) if (!targets.has(name)) targets.set(name, [at[0], at[1], 0])
+    for (const [name, target] of targets) {
+      // The main drop falls in from above, the others grow in place.
+      if (!springs.has(name)) springs.set(name, { at: name === 'main' ? [cx, -R, R * .6] : [target[0], target[1], 0], speed: [0, 0, 0] })
+      const { at, speed } = springs.get(name)
+      for (let i = 0; i < 3; i++) {
+        if (still.matches) { at[i] = target[i]; continue }
+        speed[i] += ((target[i] - at[i]) * 150 - speed[i] * 15) * dt
+        at[i] += speed[i] * dt
+      }
+      if (!target[2] && at[2] < 1) springs.delete(name)
+    }
+
+    const main = springs.get('main').at
+    paint({
+      width: box.width, height: box.height, scale: Math.min(devicePixelRatio, 1.5),
+      time: still.matches ? 0 : now, radius: Math.max(main[2], 1),
+      drops: [...[...springs.values()].map(s => s.at), ...beads],
+      ring: [main[0], main[1], still.matches ? 10 : now - splashed],
+    })
   }
   requestAnimationFrame(frame)
   return { state, splash() { splashed = performance.now() / 1000 } }
