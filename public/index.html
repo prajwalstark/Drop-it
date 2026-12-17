@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drop-it: send files straight from your device</title>
+  <meta name="description" content="Send files of any size directly from your browser to someone else's. No account, no upload.">
+  <meta name="theme-color" content="#cdbdff">
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body data-view="idle">
+  <main class="stage">
+    <canvas id="liquid" aria-hidden="true"></canvas>
+
+    <header>
+      <a class="logo" href="/">Drop-it</a>
+      <a href="#how">How it works</a>
+    </header>
+
+    <div class="side">
+      <section class="intro" data-show="idle">
+        <h1>Hand files over directly</h1>
+        <p>Drop them here and send the link. They travel straight from this device to the other one, at any size, with no account and no upload.</p>
+      </section>
+
+      <section class="panel" data-show="share" aria-label="Your share">
+        <h2 id="share-title"></h2>
+        <ul id="files" class="files"></ul>
+
+        <label for="link">Link to send</label>
+        <div class="copy">
+          <input id="link" readonly>
+          <button type="button" id="copy-link">Copy link</button>
+        </div>
+
+        <label class="switch"><input type="checkbox" id="lock" role="switch"> Lock with a PIN</label>
+        <div id="pin-box" hidden>
+          <div class="copy">
+            <output id="pin"></output>
+            <button type="button" id="copy-pin">Copy PIN</button>
+            <button type="button" id="new-pin" class="quiet">New PIN</button>
+          </div>
+          <p id="pin-note"></p>
+        </div>
+
+        <ul id="peers" class="peers"></ul>
+        <p id="share-status" role="status"></p>
+      </section>
+
+      <section class="panel" data-show="receive" aria-label="Files for you">
+        <h2 id="receive-title">Finding the sender</h2>
+        <p id="receive-status" role="status">This usually takes a few seconds.</p>
+        <form id="pin-form" hidden>
+          <label for="pin-input">PIN</label>
+          <div class="copy">
+            <input id="pin-input" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" title="Six digits" required>
+            <button>Unlock files</button>
+          </div>
+        </form>
+        <ul id="incoming" class="files"></ul>
+        <button type="button" id="download-all" hidden>Download all</button>
+        <button type="button" id="retry" hidden>Try again</button>
+      </section>
+    </div>
+
+    <div class="drop" id="drop">
+      <label class="picker" data-show="idle share">
+        <input type="file" id="picker" multiple>
+        <strong id="drop-title">Drop files here</strong>
+        <span id="drop-action">Choose files</span>
+      </label>
+      <p class="drop-state" data-show="receive" id="drop-state" aria-hidden="true">Connecting</p>
+    </div>
+    <p id="notice" role="alert"></p>
+  </main>
+
+  <section class="how" id="how">
+    <h2>Nothing in the middle</h2>
+    <div class="routes">
+      <figure>
+        <svg viewBox="0 0 520 120" aria-hidden="true">
+          <path d="M60 60H460" class="wire"/>
+          <circle cx="60" cy="60" r="34" class="plain"/><rect x="208" y="14" width="104" height="92" rx="14" class="server"/>
+          <path d="M228 45h64M228 75h64" class="slot"/><circle cx="460" cy="60" r="34" class="plain"/>
+        </svg>
+        <figcaption>Most file sharing uploads a copy to a server, and the other person downloads it from there.</figcaption>
+      </figure>
+      <figure>
+        <svg viewBox="0 0 520 120" aria-hidden="true">
+          <path d="M60 14C110 14 150 48 260 48S410 14 460 14a46 46 0 0 1 0 92C410 106 370 72 260 72S110 106 60 106a46 46 0 0 1 0-92Z" class="juice"/>
+        </svg>
+        <figcaption>Drop-it connects the two browsers, and the file goes from one to the other.</figcaption>
+      </figure>
+    </div>
+    <dl>
+      <div><dt>Any size, any number</dt><dd>With no upload there is no upload limit. The receiver needs enough free disk space, and large files count towards both data plans.</dd></div>
+      <div><dt>The shortest route</dt><dd>WebRTC looks for the most direct path between the two devices. On the same Wi-Fi, files usually never leave the building.</dd></div>
+      <div><dt>Encrypted between browsers</dt><dd>Your browser encrypts every transfer with DTLS. The key that protects the connection sits in the part of the link that is never sent to our server.</dd></div>
+      <div><dt>Gone when you close the tab</dt><dd>Files are read from your device only while they are being sent. Close the tab and the link stops working.</dd></div>
+      <div><dt>Light to run</dt><dd>No storage servers hold copies of your files, so none need to be powered and cooled for them.</dd></div>
+    </dl>
+  </section>
+</body>
+</html>
