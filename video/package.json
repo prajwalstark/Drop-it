@@ -1,0 +1,23 @@
+{
+  "name": "drop-it-demo",
+  "description": "Source of the demo video on the Drop-it page",
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24"
+  },
+  "private": true,
+  "dependencies": {
+    "@remotion/cli": "4.0.550",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "typescript": "5.9.3"
+  },
+  "scripts": {
+    "dev": "remotion studio",
+    "build": "remotion render Demo ../public/demo.mp4 --crf=23 --muted",
+    "poster": "remotion still Demo ../public/demo.jpg --frame=540 --jpeg-quality=80 --image-format=jpeg"
+  }
+}
