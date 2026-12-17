@@ -16,7 +16,13 @@ async function listen(query) {
   const abort = new AbortController()
   const res = await signal(query, { signal: abort.signal })
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
-  const next = async () => JSON.parse((await reader.read()).value.slice(6))
+  let text = ''
+  const next = async () => {
+    while (!/^data: .*\n\n/m.test(text)) text += (await reader.read()).value
+    const [message, data] = text.match(/^data: (.*)\n\n/m)
+    text = text.slice(text.indexOf(message) + message.length)
+    return JSON.parse(data)
+  }
   assert.ok((await next()).iceServers)
   return { next, reader, close: () => abort.abort() }
 }
@@ -59,4 +65,15 @@ test('only files in public are served', async () => {
   // fetch would tidy this path up, so send it raw.
   const malformed = await new Promise(resolve => get({ port: server.address().port, path: '//' }, resolve))
   assert.equal(malformed.statusCode, 400)
+})
+
+test('the video can be fetched in parts', async () => {
+  const part = async range => {
+    const res = await fetch(`${base}/demo.mp4`, { headers: { range } })
+    return [res.status, res.headers.get('content-range'), (await res.arrayBuffer()).byteLength]
+  }
+  const size = (await (await fetch(`${base}/demo.mp4`)).arrayBuffer()).byteLength
+  assert.deepEqual(await part('bytes=0-1'), [206, `bytes 0-1/${size}`, 2])
+  assert.deepEqual(await part(`bytes=${size - 5}-`), [206, `bytes ${size - 5}-${size - 1}/${size}`, 5])
+  assert.deepEqual(await part(`bytes=${size}-`), [416, `bytes */${size}`, 0])
 })

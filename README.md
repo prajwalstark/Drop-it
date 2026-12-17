@@ -35,3 +35,13 @@ ICE_SERVERS='[{"urls":"stun:stun.cloudflare.com:3478"},{"urls":"turn:turn.exampl
 ```
 
 Everyone who opens the page can see these TURN credentials, so use ones with a usage limit.
+
+## The demo video
+
+`video/` is a [Remotion](https://www.remotion.dev) project that makes `public/demo.mp4` and its poster. It draws the drops with the same code as the site. The site doesn't need it to run.
+
+```bash
+cd video && npm install && npm run dev
+```
+
+`npm run build` and `npm run poster` replace the files in `public/`. If you move a scene, update the `data-at` times in `public/index.html` too.

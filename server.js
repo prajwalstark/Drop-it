@@ -6,7 +6,10 @@ import { extname } from 'node:path'
 const MAX_MESSAGE = 64 * 1024
 const MAX_PEERS = 100
 const ID = /^[\w-]{22}$/
-const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' }
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.mp4': 'video/mp4',
+}
 const HEADERS = {
   'Content-Security-Policy': "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'Referrer-Policy': 'no-referrer',
@@ -21,7 +24,7 @@ const iceServers = JSON.parse(process.env.ICE_SERVERS
 // Read once at startup, so a request path can never reach another file on disk.
 const dir = new URL('./public/', import.meta.url)
 const files = new Map(readdirSync(dir).map(name =>
-  ['/' + name, { body: readFileSync(new URL(name, dir)), type: `${TYPES[extname(name)]}; charset=utf-8` }]))
+  ['/' + name, { body: readFileSync(new URL(name, dir)), type: TYPES[extname(name)] }]))
 files.set('/', files.get('/index.html'))
 
 // shortcut: rooms live in this process's memory, move them to shared storage before running several instances.
@@ -45,6 +48,7 @@ function listen(res, room, id, isHost) {
     r.peers.set(id, res)
   }
   res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' })
+  write(res, 'retry: 1000\n')
   emit(res, { iceServers })
   const heartbeat = setInterval(() => write(res, ':\n\n'), 15_000)
   res.on('close', () => {
@@ -70,6 +74,17 @@ async function relay(req, res, room, id, to) {
   fail(res, 204)
 }
 
+function sendFile(req, res, { body, type }) {
+  const headers = { ...HEADERS, 'Content-Type': type, 'Accept-Ranges': 'bytes' }
+  if (type === 'video/mp4' || type === 'image/jpeg') headers['Cache-Control'] = 'public, max-age=86400'
+  // Safari plays a video only if the server can send parts of it.
+  const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '')
+  if (!range) return res.writeHead(200, headers).end(body)
+  const from = Number(range[1]), to = Math.min(Number(range[2] || Infinity), body.length - 1)
+  if (from > to) return res.writeHead(416, { ...headers, 'Content-Range': `bytes */${body.length}` }).end()
+  res.writeHead(206, { ...headers, 'Content-Range': `bytes ${from}-${to}/${body.length}` }).end(body.subarray(from, to + 1))
+}
+
 export const server = createServer((req, res) => {
   if (!URL.canParse(req.url, 'http://localhost')) return fail(res, 400)
   const { pathname, searchParams: q } = new URL(req.url, 'http://localhost')
@@ -82,7 +97,7 @@ export const server = createServer((req, res) => {
   }
   const file = files.get(pathname)
   if (!file) return fail(res, 404)
-  res.writeHead(200, { ...HEADERS, 'Content-Type': file.type }).end(file.body)
+  sendFile(req, res, file)
 })
 
 if (import.meta.main ?? process.argv[1]?.endsWith('server.js')) {
