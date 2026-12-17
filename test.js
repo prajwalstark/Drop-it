@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
 import { get } from 'node:http'
 import { after, before, test } from 'node:test'
 import { server } from './server.js'
@@ -61,6 +62,7 @@ test('messages go only between the sender and the named receiver', async () => {
 
 test('only files in public are served', async () => {
   assert.equal((await fetch(base)).status, 200)
+  for (const name of readdirSync(new URL('./public/', import.meta.url))) assert.equal((await fetch(`${base}/${name}`)).status, 200, name)
   for (const path of ['/server.js', '/..%2fserver.js', '/dl/x']) assert.equal((await fetch(base + path)).status, 404)
   // fetch would tidy this path up, so send it raw.
   const malformed = await new Promise(resolve => get({ port: server.address().port, path: '//' }, resolve))

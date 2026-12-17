@@ -21,6 +21,16 @@ Open http://localhost:3000. `npm test` checks the server and the encryption.
 
 With a PIN, the sender's page refuses everyone after 10 wrong tries until the sender makes a new PIN.
 
+## The stamp
+
+The sender's city and country are printed on the plane. The first guess comes from the time zone. "Use my location" asks the browser for the position and finds the nearest city on the device itself, using the city list in `public/cities.txt`. The exact position is never stored or sent. The city goes only to people who are let in, over the encrypted connection, and never through the server. It can be changed or removed.
+
+## The 3D scene
+
+- `public/scene.js` runs the scene, `public/paper.js` folds the sheet, `public/globe.js` builds the Earth and `public/place.js` finds the city.
+- `public/three.js` holds only the parts of [three.js](https://threejs.org) that the scene uses. After using a new `THREE.` name, run `sh three-build.sh`.
+- `data/build.mjs` makes `public/world.json` and `public/cities.txt` from [Natural Earth](https://www.naturalearthdata.com) (public domain), [GeoNames](https://www.geonames.org) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and the tz database (public domain). Keep the GeoNames credit at the bottom of the page.
+
 ## Put it online
 
 - It needs **HTTPS**. Browsers turn off the encryption and download features on plain HTTP, except on localhost.

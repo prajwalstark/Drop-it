@@ -9,6 +9,7 @@ const ID = /^[\w-]{22}$/
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.mp4': 'video/mp4',
+  '.json': 'application/json', '.txt': 'text/plain; charset=utf-8',
 }
 const HEADERS = {
   'Content-Security-Policy': "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -24,7 +25,7 @@ const iceServers = JSON.parse(process.env.ICE_SERVERS
 // Read once at startup, so a request path can never reach another file on disk.
 const dir = new URL('./public/', import.meta.url)
 const files = new Map(readdirSync(dir).map(name =>
-  ['/' + name, { body: readFileSync(new URL(name, dir)), type: TYPES[extname(name)] }]))
+  ['/' + name, { body: readFileSync(new URL(name, dir)), type: TYPES[extname(name)] ?? 'application/octet-stream' }]))
 files.set('/', files.get('/index.html'))
 
 // shortcut: rooms live in this process's memory, move them to shared storage before running several instances.
