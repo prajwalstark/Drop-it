@@ -3,7 +3,7 @@
 import * as THREE from './three.js'
 import { createPaper, planeGeometry } from './paper.js'
 import { buildGlobe, createPin, spot } from './globe.js'
-import { distance, guessPlace, loadWorld } from './place.js'
+import { distance, herePlace, loadWorld } from './place.js'
 import { createFilm, CROWD, flock as flockAt, hero, rush, visit } from './welcome.js'
 
 const CAMERA = 7, FLOCK = 170, MINIS = 4, RAD = Math.PI / 180
@@ -47,7 +47,7 @@ function createSky() {
 // welcome: the film of the welcome page is showing, caption: called with what to write over it
 export async function mount(canvas, anchor, state) {
   const still = matchMedia('(prefers-reduced-motion: reduce)')
-  const [world, here] = await Promise.all([loadWorld(), guessPlace()])
+  const [world, here] = await Promise.all([loadWorld(), herePlace()])
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
   let sharpness = Math.min(devicePixelRatio, 2)
 

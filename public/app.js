@@ -1,6 +1,6 @@
 import { randomId } from './crypto.js'
 import { receive, share } from './peer.js'
-import { distance, findPlace, guessPlace, locatePlace } from './place.js'
+import { distance, findPlace, guessPlace, herePlace, locatePlace, savedPlace } from './place.js'
 
 const $ = id => document.getElementById(id)
 const scene = { welcome: !location.hash, caption: null, peers: [], drag: null, pointer: null, pressed: false, mood: null, night: false, letter: null }
@@ -202,10 +202,6 @@ function startSharing() {
   }
 
   // ---- the stamp: where this plane is sent from
-  // The choice is remembered on this device: a place, or "none" for no stamp.
-  function savedPlace() {
-    try { return JSON.parse(localStorage.getItem('place')) } catch { return null }
-  }
   function setPlace(place, note) {
     const none = !place || place === 'none'
     session.from = none ? null : place
@@ -248,10 +244,12 @@ function startSharing() {
   $('from-remove').onclick = async () => keepPlace(session.from ? 'none' : await guessPlace().catch(() => 'none'))
 
   $('picker').onchange = e => { add([...e.target.files]); e.target.value = '' }
-  addEventListener('dragover', e => { e.preventDefault(); enter(); scene.drag = { x: e.clientX, y: e.clientY }; $('drop').classList.add('over') })
+  const hasFiles = e => e.dataTransfer.types.includes('Files') // not dragged text or links
+  addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); enter(); scene.drag = { x: e.clientX, y: e.clientY }; $('drop').classList.add('over') })
   const endDrag = () => { scene.drag = null; $('drop').classList.remove('over') }
   addEventListener('dragleave', e => { if (!e.relatedTarget) endDrag() })
   addEventListener('drop', e => {
+    if (!hasFiles(e)) return
     e.preventDefault()
     endDrag()
     const items = [...e.dataTransfer.items].filter(item => item.kind === 'file')
@@ -287,7 +285,7 @@ function readPlace(stamp) {
 async function showOrigin(from) {
   $('origin').hidden = !from
   if (!from) return
-  const here = Number.isFinite(from.lat) && await guessPlace().catch(() => null) // only used on this device
+  const here = Number.isFinite(from.lat) && await herePlace().catch(() => null) // only used on this device
   const km = here ? Math.round(distance(from, here) / 10) * 10 : 0
   $('origin').textContent = [from.city, from.country].filter(Boolean).join(', ') + (km > 60 ? `, about ${km.toLocaleString()} km away` : '')
 }

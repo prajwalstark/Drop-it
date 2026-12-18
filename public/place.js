@@ -20,6 +20,14 @@ export async function guessPlace() {
   return found ? { city: found[0], country: country(found[1]), lat: found[2], lon: found[3] } : null
 }
 
+// The choice remembered on this device: a place, "none" for no stamp, or null.
+export function savedPlace() {
+  try { return JSON.parse(localStorage.getItem('place')) } catch { return null }
+}
+
+// Where this device is, for drawing only: the saved city if it has a position, else the time zone guess.
+export const herePlace = async () => Number.isFinite(savedPlace()?.lat) ? savedPlace() : guessPlace()
+
 export function distance(a, b) { // kilometres
   const rad = Math.PI / 180, h = Math.sin((b.lat - a.lat) * rad / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lon - a.lon) * rad / 2) ** 2
   return 12742 * Math.asin(Math.min(1, Math.sqrt(h)))
