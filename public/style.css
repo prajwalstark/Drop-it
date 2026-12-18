@@ -63,7 +63,8 @@ body[data-view=welcome] #drop { position: absolute; inset: 0; width: 100%; heigh
 .title { display: grid; justify-items: center; gap: clamp(1.25rem, 3.5svh, 2.25rem); margin-bottom: 14svh; padding: 0 1.25rem; }
 .title svg { width: clamp(2.75rem, 6svh, 4rem); fill: currentColor; }
 .title h1 { font-size: clamp(1.75rem, 3.3vw, 3rem); line-height: 1.22; }
-.city { display: grid; gap: .35rem; font-family: var(--display); padding: 3.5rem 3rem; background: radial-gradient(closest-side, rgb(47 51 130 / .58), rgb(47 51 130 / .4) 60%, transparent); } /* the globe behind can be pale */
+.city { display: grid; gap: .35rem; font-family: var(--display); padding: 3.5rem 3rem; background: radial-gradient(closest-side, rgb(47 51 130 / .58), rgb(47 51 130 / .4) 60%, transparent); opacity: 0; transition: opacity .6s; } /* the globe behind can be pale */
+:is([data-caption=home], [data-caption=landing]) .city { opacity: 1; } /* the shade only with words on it */
 .city > span { font-size: clamp(1.1rem, 1.6vw, 1.5rem); font-weight: 700; }
 .city strong { font-size: clamp(2.5rem, 5.4vw, 5rem); line-height: 1.05; text-wrap: balance; }
 .title, .city { text-shadow: 0 0 1.6rem rgb(58 62 150 / .55), 0 1px 3px rgb(58 62 150 / .35); }
