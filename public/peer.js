@@ -5,6 +5,7 @@ const READ = 256 * 1024
 const MIN_WINDOW = 2 * CHUNK
 const MAX_WINDOW = 768 * 1024 // with 1 MB in flight, Chrome sometimes freezes a transfer for many seconds
 const MAX_WRONG_PINS = 10
+const PAUSE_LIMIT = 5 * 60_000 // how long a receiver waits for a sender who switched apps
 
 function signaling(room, isHost, on) {
   const id = randomId()
@@ -12,7 +13,8 @@ function signaling(room, isHost, on) {
   const link = {
     iceServers: [],
     send: (msg, to) => fetch(url(to && { to }), { method: 'POST', body: JSON.stringify(msg) }),
-    close: () => link.events.close(),
+    close: () => { link.closed = true; link.events.close() },
+    bye: () => navigator.sendBeacon(url({ bye: 1 })), // still sent while the page closes
   }
   const open = () => {
     link.events = new EventSource(url(isHost && { host: 1 }))
@@ -24,7 +26,7 @@ function signaling(room, isHost, on) {
     }
     link.events.onerror = () => {
       const ended = link.events.readyState === EventSource.CLOSED
-      if (ended && isHost) setTimeout(open, 3000)
+      if (ended) setTimeout(() => link.closed || open(), 3000) // the other side may be away for a while
       if (ended || isHost) on.lost()
     }
   }
@@ -56,9 +58,10 @@ async function findRoute(pc) {
 function sendFile(channel, file, job, onchange) {
   // Keep about 0.2 seconds' worth of data in flight, measured as it is confirmed. Too little wastes a long
   // connection, too much overflows network buffers. These numbers come from tests on simulated links.
-  let sent = 0, busy = false, inFlight = MIN_WINDOW, checked = performance.now(), ackedThen = 0
+  let sent = null, busy = false, inFlight = MIN_WINDOW, checked = performance.now(), ackedThen = 0
 
   channel.onmessage = async ({ data }) => {
+    sent ??= Math.min(Number(data) || 0, file.size) // the first message says where to carry on from
     job.acked = Math.min(Number(data) || 0, sent)
     onchange()
     const seconds = (performance.now() - checked) / 1000
@@ -142,8 +145,12 @@ export async function share(files, onchange) {
     onchange()
   }
 
-  // Tell receivers right away. Without this they wait about 15 seconds for the connection to time out.
-  addEventListener('pagehide', () => { for (const { pc } of peers.values()) pc.close() })
+  // Say goodbye, so receivers know right away that this isn't a phone pausing in another app.
+  addEventListener('pagehide', e => {
+    if (e.persisted) return // the page may come back
+    link.bye()
+    for (const { pc } of peers.values()) pc.close()
+  })
 
   const self = {
     secret, peers, online: false,
@@ -184,93 +191,130 @@ async function openDownload({ name, size }) {
   return { port, finish(how) { clearInterval(ping); port.postMessage(how) } }
 }
 
-// on: pin(triesLeft or null), files(list, from), route(route), gone(reason)
+// on: pin(triesLeft or null), files(list, from), route(route), paused(), gone(reason)
 export async function receive(secret, on) {
-  let pc, key, list, connected = false, ended = false, alive, leave
+  let pc, key, list, pin, connected = false, paused = false, ended = false, tried = 0, giveUp, leave
   const left = new Promise(resolve => { leave = resolve })
+  const resume = new Set() // downloads to carry on after a break
 
   function end(reason) {
     if (ended) return
     ended = true
+    clearTimeout(giveUp)
+    clearInterval(knock)
     pc?.close()
     link.close()
     on.gone(reason)
     leave()
   }
 
-  async function connect(pin) {
-    key = await deriveKey(secret, pin)
+  // The connection went silent, often because a phone switched apps. Wait for the sender to come back.
+  function pause() {
+    if (paused || ended) return
+    paused = true
+    connected = false
+    pc.close()
+    giveUp = setTimeout(() => end('closed'), PAUSE_LIMIT)
+    on.paused()
+  }
+
+  async function connect(entered) {
+    tried = Date.now()
+    key = await deriveKey(secret, entered)
     pc?.close()
     const mine = pc = new RTCPeerConnection({ iceServers: link.iceServers })
     list = pc.createDataChannel('list')
-    list.onopen = () => { connected = true; list.send('') }
-    list.onmessage = ({ data }) => { alive = true; const { files, from } = JSON.parse(data); on.files(files, from) }
-    list.onclose = () => { if (mine === pc && connected) end('closed') }
+    list.onopen = () => {
+      connected = true
+      pin = entered
+      if (paused) {
+        paused = false
+        clearTimeout(giveUp)
+        for (const carryOn of resume) carryOn()
+      }
+      list.send('')
+    }
+    list.onmessage = ({ data }) => { const { files, from } = JSON.parse(data); on.files(files, from) }
+    list.onclose = () => { if (mine === pc && connected) end('closed') } // closed properly: the sender left
     pc.onconnectionstatechange = async () => {
       if (mine !== pc) return
-      if (pc.connectionState === 'connected') on.route(await findRoute(pc))
-      if (pc.connectionState === 'failed') end(connected ? 'closed' : 'blocked')
+      const state = pc.connectionState
+      if (state === 'connected') on.route(await findRoute(pc))
+      if (state === 'failed' || state === 'disconnected' && connected) {
+        if (connected) pause()
+        else if (!paused) end('blocked')
+      }
     }
     await pc.setLocalDescription()
     await gathered(pc)
     link.send({ box: await seal(key, pc.localDescription) })
   }
 
-  // The server says the sender is gone. Ask the sender directly, since only their link to the server may have dropped.
-  function check() {
-    alive = false
-    if (list.readyState === 'open') list.send('')
-    setTimeout(() => { if (!alive) end('closed') }, 1500)
-  }
-
   let asked = false
   const link = signaling(await roomFor(secret), false, {
     ready() { if (!connected) link.send({ hi: 1 }) },
-    lost() { connected ? check() : end('offline') },
-    async message({ box, locked, left }) {
+    lost() { if (!connected && !paused) end('offline') },
+    async message({ box, locked, left, bye }) {
+      if (bye) return end('closed')
       if (connected) return
       if (box) return pc.setRemoteDescription(await unseal(key, box))
       if (!locked) return connect('')
+      if (pin && left) { // after a pause, try the PIN that worked before, once
+        const again = pin
+        pin = null
+        return connect(again)
+      }
       on.pin(left, asked)
       asked = true
     },
   })
+  // While paused, knock now and then. The sender answers once they are back.
+  const knock = setInterval(() => { if (paused && Date.now() - tried > 10_000) link.send({ hi: 1 }).catch(() => {}) }, 3000)
 
-  addEventListener('pagehide', () => pc?.close())
+  addEventListener('pagehide', e => e.persisted || pc?.close())
 
   return {
     enterPin: connect,
     async download(file, onprogress) {
       const { port, finish } = await openDownload(file)
-      const channel = pc.createDataChannel(file.id)
-      channel.binaryType = 'arraybuffer'
-      let got = 0, saved = 0
+      let channel, got = 0, saved = 0, stop
+      const carryOn = () => { // on each connection, ask for the bytes from where the last one stopped
+        const mine = channel = pc.createDataChannel(file.id)
+        channel.binaryType = 'arraybuffer'
+        channel.onopen = () => channel.send(String(got))
+        channel.onmessage = ({ data }) => {
+          got += data.byteLength
+          if (got > file.size) return stop(new Error('interrupted'))
+          port.postMessage(data, [data])
+        }
+        // Closed while the connection works: the sender stopped this file. A break pauses instead.
+        channel.onclose = () => setTimeout(() => { if (mine === channel && connected) stop(new Error('interrupted')) }, 1000)
+      }
       try {
         await new Promise((resolve, reject) => {
+          stop = reject
           if (!file.size) return resolve()
-          channel.onopen = () => channel.send('0')
-          channel.onclose = () => reject(new Error('interrupted'))
           left.then(() => reject(new Error('interrupted')))
-          channel.onmessage = ({ data }) => {
-            got += data.byteLength
-            if (got > file.size) return reject(new Error('interrupted'))
-            port.postMessage(data, [data])
-          }
           port.onmessage = ({ data }) => {
             if (data === 'cancel') return reject(new Error('cancelled'))
             saved += data
             onprogress(saved)
-            if (channel.readyState === 'open') channel.send(String(saved))
+            if (channel?.readyState === 'open') channel.send(String(saved))
             if (saved === file.size) resolve()
           }
+          if (connected) carryOn()
+          resume.add(carryOn)
         })
         finish('end')
       } catch (error) {
         finish('abort')
         throw error
       } finally {
-        channel.onclose = null
-        channel.close()
+        resume.delete(carryOn)
+        if (channel) {
+          channel.onclose = null
+          channel.close()
+        }
       }
     },
   }

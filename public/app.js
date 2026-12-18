@@ -79,6 +79,7 @@ addEventListener('keydown', () => $('drop').classList.remove('by-pointer'), true
 for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { scene.pressed = false })
 
 // A phone that falls asleep drops the connection.
+const onPhone = () => matchMedia('(pointer: coarse)').matches // phones pause pages in other apps
 const stayAwake = () => document.hidden || navigator.wakeLock?.request('screen').catch(() => {})
 
 // ---- the welcome page: a film with words over it, and the way into the transfer page
@@ -171,6 +172,7 @@ function startSharing() {
       $('peers').replaceChildren(...peers.map(p => p.node))
     }
     $('share-status').textContent = !session.online ? 'Reconnecting. New people can’t join until this is back.'
+      : onPhone() && peers.some(p => p.busy) ? 'Keep this page on screen until everyone has their files. If you switch apps, sending pauses and carries on when you come back.'
       : peers.length ? 'Keep this tab open until everyone has their files.'
       : 'Waiting for someone to open the link. Keep this tab open.'
     scene.peers = peers
@@ -296,7 +298,7 @@ async function startReceiving() {
   const peer = { id: 'sender', linked: false, busy: false, inward: true, progress: 0 }
   scene.peers = [peer]
   const rows = new Map()
-  let ended = false
+  let ended = false, route = ''
   const say = (title, status, drop) => {
     $('receive-title').textContent = title
     $('receive-status').textContent = status
@@ -312,6 +314,8 @@ async function startReceiving() {
       peer.progress = peer.bytes / (sum(active, 'size') || 1)
       $('drop-state').textContent = `${Math.floor(peer.progress * 100)}%`
     } else if (!ended) $('drop-state').textContent = [...rows.values()].some(row => row.done) ? 'Done' : 'Connected'
+    if (peer.linked) $('receive-status').textContent = route + (peer.busy && onPhone()
+      ? ' Keep this page on screen until it’s done. If you switch apps, it pauses and carries on when you come back.' : '')
     $('download-all').disabled = peer.busy || ended
   }
   keepOpen = () => peer.busy
@@ -374,7 +378,14 @@ async function startReceiving() {
       $('download-all').hidden = list.length < 2
       update()
     },
-    route(route) { $('receive-status').textContent = ROUTES[route] },
+    route(found) {
+      route = ROUTES[found]
+      $('receive-status').textContent = route
+    },
+    paused() {
+      peer.linked = false
+      say('Paused', 'The connection to the sender dropped, often because a phone switched apps. Waiting up to five minutes for it to come back.', 'Paused')
+    },
     gone(reason) {
       ended = true
       peer.linked = false
