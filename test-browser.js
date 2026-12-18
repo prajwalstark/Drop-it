@@ -87,8 +87,12 @@ test('the welcome button opens the transfer page and gives the file picker the f
   assert.equal(await page.js('location.hash'), '#send')
 })
 
-test('a file dropped on the welcome page is shared', async () => {
+test('dragged text keeps the welcome page, and a dropped file is shared', async () => {
   const page = await open(base)
+  assert.equal(await page.js(`(async () => {const d = new DataTransfer(); d.setData('text/plain', 'hi')
+    dispatchEvent(new DragEvent('dragover', { dataTransfer: d, bubbles: true, cancelable: true }))
+    await new Promise(done => setTimeout(done, 500)) // the page change is animated
+    return document.body.dataset.view})()`), 'welcome')
   await page.js(`{const d = new DataTransfer(); d.items.add(new File(['hi'], 'dropped.txt'))
     for (const type of ['dragover', 'drop']) dispatchEvent(new DragEvent(type, { dataTransfer: d, bubbles: true, cancelable: true }))}`)
   await page.until(`document.body.dataset.view === 'share' && document.querySelector('#link').value`)

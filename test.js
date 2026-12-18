@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test'
 import { server } from './server.js'
 import { createFilm, LENGTH } from './public/welcome.js'
 import { spot } from './public/globe.js'
+import { herePlace } from './public/place.js'
 import { deriveKey, randomId, randomPin, roomFor, seal, unseal } from './public/crypto.js'
 
 let base
@@ -98,4 +99,10 @@ test('the welcome film never jumps and shows each city facing the viewer', () =>
     assert.ok(y * Math.sin(shot.pitch) + side * Math.cos(shot.pitch) > .35, `${place.city} is in view`)
   }
   assert.ok(seen.size >= 5) // another city each round
+})
+
+test('a city saved on this device is used instead of the time zone guess', async () => {
+  const kyoto = { city: 'Kyoto', country: 'Japan', lat: 35.01, lon: 135.77 }
+  Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => JSON.stringify(kyoto) }, configurable: true })
+  try { assert.deepEqual(await herePlace(), kyoto) } finally { delete globalThis.localStorage }
 })
