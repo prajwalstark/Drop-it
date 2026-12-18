@@ -56,6 +56,7 @@ async function open(url, downloads) {
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
   const run = (method, params) => send(method, params, sessionId)
   await run('Page.enable')
+  await run('Emulation.setFocusEmulationEnabled', { enabled: true }) // windows behind others stop drawing, and the page draws its state
   await run('Page.navigate', { url })
   const js = async expression => {
     const { result, exceptionDetails } = await run('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true })
