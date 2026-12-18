@@ -5,6 +5,7 @@ import { extname } from 'node:path'
 
 const MAX_MESSAGE = 64 * 1024
 const MAX_PEERS = 100
+const AWAY = 5 * 60_000 // how long a room waits for a sender whose page went quiet, as when a phone switches apps
 const ID = /^[\w-]{22}$/
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -40,10 +41,11 @@ function listen(res, room, id, isHost) {
   if (isHost) {
     if (r && r.hostId !== id) return fail(res, 409)
     if (!r) rooms.set(room, r = { hostId: id, peers: new Map() })
+    clearTimeout(r.away)
     r.host?.end()
     r.host = res
   } else {
-    if (!r) return fail(res, 404)
+    if (!r?.host) return fail(res, 404)
     if (r.peers.size >= MAX_PEERS) return fail(res, 429)
     r.peers.get(id)?.end()
     r.peers.set(id, res)
@@ -55,10 +57,23 @@ function listen(res, room, id, isHost) {
   res.on('close', () => {
     clearInterval(heartbeat)
     if (r.host === res) {
-      rooms.delete(room)
-      for (const peer of r.peers.values()) peer.end()
+      r.host = null
+      r.away = setTimeout(() => close(room, r), AWAY)
     } else if (r.peers.get(id) === res) r.peers.delete(id)
   })
+}
+
+// The sender's page said goodbye, or never came back: tell everyone and forget the room.
+function close(room, r, bye) {
+  if (rooms.get(room) !== r) return
+  rooms.delete(room)
+  clearTimeout(r.away)
+  r.host?.end()
+  r.host = null
+  for (const peer of r.peers.values()) {
+    if (bye) emit(peer, { msg: '{"bye":1}' })
+    peer.end()
+  }
 }
 
 async function relay(req, res, room, id, to) {
@@ -70,7 +85,7 @@ async function relay(req, res, room, id, to) {
   }
   const r = rooms.get(room)
   if (to && r?.hostId === id && r.peers.has(to)) emit(r.peers.get(to), { msg })
-  else if (!to && r?.peers.has(id)) emit(r.host, { msg, from: id })
+  else if (!to && r?.host && r.peers.has(id)) emit(r.host, { msg, from: id })
   else return fail(res, 404)
   fail(res, 204)
 }
@@ -93,6 +108,12 @@ export const server = createServer((req, res) => {
     const room = q.get('room'), id = q.get('id')
     if (!ID.test(room) || !ID.test(id)) return fail(res, 400)
     if (req.method === 'GET') return listen(res, room, id, q.has('host'))
+    if (req.method === 'POST' && q.has('bye')) {
+      const r = rooms.get(room)
+      if (r?.hostId !== id) return fail(res, 404) // only the sender knows its own id
+      close(room, r, true)
+      return fail(res, 204)
+    }
     if (req.method === 'POST') return relay(req, res, room, id, q.get('to')).catch(() => res.destroy())
     return fail(res, 405)
   }

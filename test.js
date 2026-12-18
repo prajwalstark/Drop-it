@@ -58,9 +58,21 @@ test('messages go only between the sender and the named receiver', async () => {
   assert.equal((await signal({ room, id: randomId() }, { method: 'POST', body: 'x' })).status, 404)
   assert.equal((await signal({ room, id: ann }, { method: 'POST', body: 'x'.repeat(70_000) })).status, 413)
 
-  h.close()
+  h.close() // the sender's page went quiet: receivers wait, newcomers are turned away, the sender can come back
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal((await signal({ room, id: randomId() })).status, 404)
+  assert.equal((await signal({ room, id: ann }, { method: 'POST', body: 'x' })).status, 404)
+  const back = await listen({ room, id: host, host: 1 })
+  await signal({ room, id: ann }, { method: 'POST', body: 'still here' })
+  assert.deepEqual(await back.next(), { msg: 'still here', from: ann })
+
+  assert.equal((await signal({ room, id: ann, bye: 1 }, { method: 'POST' })).status, 404) // only the sender can end it
+  assert.equal((await signal({ room, id: host, bye: 1 }, { method: 'POST' })).status, 204)
+  assert.deepEqual(await a.next(), { msg: '{"bye":1}' })
   assert.equal((await a.reader.read()).done, true)
   assert.equal((await signal({ room, id: ann })).status, 404)
+  back.close()
+  b.close()
 })
 
 test('only files in public are served', async () => {

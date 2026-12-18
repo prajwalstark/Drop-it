@@ -57,6 +57,9 @@ async function open(url, downloads) {
   const run = (method, params) => send(method, params, sessionId)
   await run('Page.enable')
   await run('Emulation.setFocusEmulationEnabled', { enabled: true }) // windows behind others stop drawing, and the page draws its state
+  // Keep every connection the page makes, so a test can break them like a phone that switched apps.
+  await run('Page.addScriptToEvaluateOnNewDocument', { source: `{const Real = RTCPeerConnection; window.connections = []
+    RTCPeerConnection = function (...a) { const pc = new Real(...a); connections.push(pc); return pc }; RTCPeerConnection.prototype = Real.prototype}` })
   await run('Page.navigate', { url })
   const js = async expression => {
     const { result, exceptionDetails } = await run('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true })
@@ -77,7 +80,7 @@ async function open(url, downloads) {
     return false
   }
   await until('document.readyState === "complete"')
-  return { js, until, pick, dialog }
+  return { run, js, until, pick, dialog, close: () => send('Target.closeTarget', { targetId }) }
 }
 
 test('the welcome button opens the transfer page and gives the file picker the focus', async () => {
@@ -97,6 +100,13 @@ test('dragged text keeps the welcome page, and a dropped file is shared', async 
     for (const type of ['dragover', 'drop']) dispatchEvent(new DragEvent(type, { dataTransfer: d, bubbles: true, cancelable: true }))}`)
   await page.until(`document.body.dataset.view === 'share' && document.querySelector('#link').value`)
 })
+
+const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex')
+async function savedWhole(downloads, file) {
+  const saved = join(downloads, 'file.bin')
+  for (let i = 0; i < 50 && !(existsSync(saved) && statSync(saved).size === statSync(file).size); i++) await sleep(100)
+  assert.equal(hash(saved), hash(file))
+}
 
 test('a locked file arrives whole, and Back asks before it ends the link', async () => {
   const file = join(work, 'file.bin'), downloads = join(work, 'downloads')
@@ -122,8 +132,54 @@ test('a locked file arrives whole, and Back asks before it ends the link', async
   await receiver.until(`document.querySelector('#incoming button')`)
   await receiver.js(`document.querySelector('#incoming button').click()`)
   await receiver.until(`/saved to/.test(document.querySelector('#incoming').innerText)`, 60_000)
-  const saved = join(downloads, 'file.bin')
-  for (let i = 0; i < 50 && !(existsSync(saved) && statSync(saved).size === statSync(file).size); i++) await sleep(100)
-  const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex')
-  assert.equal(hash(saved), hash(file))
+  await savedWhole(downloads, file)
+})
+
+test('after a break a locked file carries on from where it stopped, and a closed tab says goodbye', async () => {
+  const file = join(work, 'file.bin'), downloads = join(work, 'resumed')
+  writeFileSync(file, Buffer.from(Array.from({ length: 60_000_000 }, (_, i) => i * 13 % 253)))
+  const sender = await open(base + '#send')
+  await sender.pick(file)
+  await sender.until(`document.querySelector('#link').value`)
+  await sender.js(`document.querySelector('#lock').click()`)
+  await sender.until(`/^\\d{6}$/.test(document.querySelector('#pin').textContent)`)
+  const pin = await sender.js(`document.querySelector('#pin').textContent`)
+  const receiver = await open(await sender.js(`document.querySelector('#link').value`), downloads)
+  await receiver.until(`!document.querySelector('#pin-form').hidden`)
+  await receiver.js(`document.querySelector('#pin-input').value = '${pin}'; document.querySelector('#pin-form').requestSubmit()`)
+  await receiver.until(`document.querySelector('#incoming button')`)
+  await receiver.js(`document.querySelector('#incoming button').click()`)
+  await receiver.until(`document.querySelector('#incoming progress').value > .05`)
+  // The connection goes silent, as when the other phone switches apps. Chrome can't cut it, so the page is told so.
+  await receiver.js(`{const pc = connections.at(-1); Object.defineProperty(pc, 'connectionState', { get: () => 'disconnected' })
+    pc.dispatchEvent(new Event('connectionstatechange'))}`)
+  await receiver.until(`document.querySelector('#receive-title').textContent === 'Paused'`)
+  assert.ok(await receiver.js(`document.querySelector('#incoming progress').value < 1`), 'the break came too late to test')
+  await receiver.until(`/saved to/.test(document.querySelector('#incoming').innerText)`, 60_000)
+  assert.ok(await receiver.js(`document.querySelector('#pin-form').hidden`), 'asked for the PIN again')
+  await savedWhole(downloads, file)
+
+  await receiver.js(`document.querySelector('#incoming button').click()`)
+  await receiver.until(`document.querySelector('#incoming progress').value > .05`)
+  await sender.close() // mid-transfer
+  await receiver.until(`document.querySelector('#receive-title').textContent === 'The sender has left'`, 3000)
+})
+
+test('a sender whose page stops answering and loses the server is waited for', async () => {
+  const file = join(work, 'file.bin'), downloads = join(work, 'waited')
+  writeFileSync(file, Buffer.from(Array.from({ length: 30_000_000 }, (_, i) => i * 11 % 241)))
+  const sender = await open(base + '#send')
+  await sender.pick(file)
+  await sender.until(`document.querySelector('#link').value`)
+  const receiver = await open(await sender.js(`document.querySelector('#link').value`), downloads)
+  await receiver.until(`document.querySelector('#incoming button')`)
+  await receiver.js(`document.querySelector('#incoming button').click()`)
+  await receiver.until(`document.querySelector('#incoming progress').value > .05`)
+  sender.js('for (const end = Date.now() + 5000; Date.now() < end;);') // the page stops answering, like a phone in another app
+  await sleep(200)
+  server.closeAllConnections() // and its link to the server drops
+  await sleep(5500)
+  assert.notEqual(await receiver.js(`document.querySelector('#receive-title').textContent`), 'The sender has left')
+  await receiver.until(`/saved to/.test(document.querySelector('#incoming').innerText)`, 60_000)
+  await savedWhole(downloads, file)
 })

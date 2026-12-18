@@ -10,7 +10,7 @@ Needs Node 20 or newer. There is nothing to install.
 npm start
 ```
 
-Open http://localhost:3000. `npm test` checks the server, the encryption and the welcome film. `npm run test:browser` sends a PIN-locked file from one Chrome window to another and checks the welcome page; it needs Node 22 or newer and Chrome.
+Open http://localhost:3000. `npm test` checks the server, the encryption and the welcome film. `npm run test:browser` sends a PIN-locked file from one Chrome window to another, breaks the connection halfway and checks the welcome page; it needs Node 22 or newer and Chrome.
 
 ## How it works
 
@@ -20,6 +20,8 @@ Open http://localhost:3000. `npm test` checks the server, the encryption and the
 4. A service worker turns the incoming data into a normal download, so large files go to disk and not into memory.
 
 With a PIN, the sender's page refuses everyone after 10 wrong tries until the sender makes a new PIN.
+
+Phones pause a page when you switch apps, which cuts the connection. The receiver then waits up to five minutes, connects again and carries on from the last byte it got, into the same download. A page that closes tells the server, so the receiver knows at once that the sender has left.
 
 ## The stamp
 
