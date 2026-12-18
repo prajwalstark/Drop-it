@@ -10,7 +10,7 @@ Needs Node 20 or newer. There is nothing to install.
 npm start
 ```
 
-Open http://localhost:3000. `npm test` checks the server, the encryption and the welcome film.
+Open http://localhost:3000. `npm test` checks the server, the encryption and the welcome film. `npm run test:browser` sends a PIN-locked file from one Chrome window to another and checks the welcome page; it needs Node 22 or newer and Chrome.
 
 ## How it works
 
