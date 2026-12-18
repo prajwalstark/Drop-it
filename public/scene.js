@@ -29,7 +29,7 @@ function createSky() {
         float turn = cos(hue + p.x * .9 + p.y * .5), cyan = smoothstep(.1, 1., turn), pink = smoothstep(.1, 1., -turn), glow = exp(-max(d - .9, 0.) * 1.5);
         vec3 edge = mix(mix(vec3(.585, .610, .880), vec3(.505, .745, .855), cyan), vec3(.825, .690, .910), pink);
         vec3 near = mix(mix(vec3(.685, .735, .960), vec3(.530, .890, .950), cyan), vec3(.790, .790, .990), pink);
-        day = mix(day, mix(mix(edge, near, glow), vec3(.470, .480, .830), deep * .42), film); // deeper behind white words
+        day = mix(day, mix(mix(edge, near, glow), vec3(.400, .410, .780), deep * .75), film); // deeper behind white words
         edge = mix(mix(vec3(.070, .070, .200), vec3(.030, .130, .230), cyan), vec3(.180, .070, .235), pink);
         near = mix(mix(vec3(.150, .175, .420), vec3(.080, .320, .430), cyan), vec3(.330, .170, .470), pink);
         dark = mix(dark, mix(edge, near, glow), film);

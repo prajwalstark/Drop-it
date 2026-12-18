@@ -9,7 +9,6 @@ import('./scene.js')
   .then(({ mount }) => mount($('scene'), $('drop'), scene))
   .then(() => document.documentElement.classList.add('in-3d'))
   .catch(error => { console.warn('Showing the simple version, the 3D scene could not start:', error.message) })
-  .finally(() => document.documentElement.classList.add('ready'))
 const ROUTES = {
   local: 'Connected directly on the same network.',
   direct: 'Connected directly over the internet.',
@@ -60,8 +59,8 @@ function notice(text) {
   noticeTimer = setTimeout(() => { $('notice').textContent = '' }, 6000)
 }
 
-let transferring = () => false
-addEventListener('beforeunload', e => { if (transferring()) e.preventDefault() })
+let keepOpen = () => false // true while leaving would break something for someone
+addEventListener('beforeunload', e => { if (keepOpen()) e.preventDefault() })
 addEventListener('hashchange', () => location.reload())
 // Scroll without touching the address, because for a receiver the part after # is the key to the files.
 document.addEventListener('click', e => {
@@ -177,7 +176,7 @@ function startSharing() {
     scene.peers = peers
   }
   const redraw = () => { queued ??= requestAnimationFrame(draw) }
-  transferring = () => [...session?.peers.values() ?? []].some(peer => peer.jobs.some(job => job.open))
+  keepOpen = () => !!session // the link stops working when this page goes, Back included
 
   async function add(list) {
     if (!list.length) return
@@ -317,7 +316,7 @@ async function startReceiving() {
     } else if (!ended) $('drop-state').textContent = [...rows.values()].some(row => row.done) ? 'Done' : 'Connected'
     $('download-all').disabled = peer.busy || ended
   }
-  transferring = () => peer.busy
+  keepOpen = () => peer.busy
 
   function addRow(file) {
     const size = el('small', { textContent: formatSize(file.size) })

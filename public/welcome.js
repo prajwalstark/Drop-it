@@ -49,7 +49,7 @@ export function createFilm(here) {
         return [kind === 'city' ? -.8 * Math.min(1, aspect) : 0, kind === 'city' ? y * fit : y, size * fit, yaw, pitch]
       }
       const from = place(keys[i - 1]), to = place(keys[i]), [x, y, size, yaw, pitch] = from.map((v, j) => lerp(v, to[j], k))
-      const caption = t > 1.9 && t < 8.8 ? 'title' : t > 22.3 && t < 27.6 ? 'home' : t > 35.3 && t < 40.6 ? 'landing' : ''
+      const caption = t < 8.8 ? 'title' : t > 22.3 && t < 27.6 ? 'home' : t > 35.3 && t < 40.6 ? 'landing' : ''
       const city = t > 20 && t < 29.5 ? home : t > 33 && t < 42.5 ? landing : null
       return { t, x, y, size, yaw, pitch, caption, city, leaving: city === home, since: t - (city === home ? 21.5 : 34), home, landing }
     },
@@ -75,7 +75,7 @@ function onCircle({ z, radius, A, B }, angle, fit, position, direction) {
   return position
 }
 
-// The plane with the ribbon. Returns its angle, behind() gives places it has been.
+// The plane with the ribbon. Returns how much of it shows, 0 to 1. behind: how far back along its way, for the ribbon.
 export function hero(t, fit, position, direction, behind = 0) {
   onCircle(HERO, (t - 12.6) * HERO.speed - behind, fit, position, direction)
   return smoothstep(t, 12, 13) * (1 - smoothstep(t, 40.5, 42))
@@ -91,7 +91,7 @@ export function flock(i, time, fit, position, direction) {
   return .03 + n(4.4) * .013
 }
 
-// A crowd that rushes past close to the viewer. part: 0 to 1, side: from which part of the screen to which.
+// A crowd that rushes past close to the viewer. part: 0 to 1, across: the whole screen, not just the right side.
 export function rush(i, part, aspect, across, position, direction) {
   const n = j => random(i, j), u = part * 1.7 - n(7.7) * .7
   if (u <= 0 || u >= 1) return 0
