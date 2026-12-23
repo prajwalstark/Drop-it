@@ -58,7 +58,7 @@ function listen(res, room, id, isHost) {
     clearInterval(heartbeat)
     if (r.host === res) {
       r.host = null
-      r.away = setTimeout(() => close(room, r), AWAY)
+      r.away = setTimeout(() => close(room, r), AWAY).unref() // a room waiting for its sender doesn't keep a stopped server running
     } else if (r.peers.get(id) === res) r.peers.delete(id)
   })
 }

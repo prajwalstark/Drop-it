@@ -6,6 +6,8 @@ import { server } from './server.js'
 import { createFilm, LENGTH } from './public/welcome.js'
 import { spot } from './public/globe.js'
 import { herePlace } from './public/place.js'
+import { qr } from './public/qr.js'
+import { createHash } from 'node:crypto'
 import { deriveKey, randomId, randomPin, roomFor, seal, unseal } from './public/crypto.js'
 
 let base
@@ -117,4 +119,13 @@ test('a city saved on this device is used instead of the time zone guess', async
   const kyoto = { city: 'Kyoto', country: 'Japan', lat: 35.01, lon: 135.77 }
   Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => JSON.stringify(kyoto) }, configurable: true })
   try { assert.deepEqual(await herePlace(), kyoto) } finally { delete globalThis.localStorage }
+})
+
+test('the QR code of a link matches one that two scanners read back correctly', () => {
+  // Checked with the macOS Vision and Core Image readers, as were all sizes 1 to 10 and all eight masks.
+  const code = qr('https://drop-it-5z9f.onrender.com/#Xk3_pQ9vL2mN8rT4wY6zA1')
+  assert.equal(code.length, 33)
+  assert.equal(createHash('sha256').update(code.map(row => row.map(Number).join('')).join('\n')).digest('hex'), '4c093d556901c8252124e6efbef369b6d71b3c9270b29d20eddc1a887375c0be')
+  assert.equal(qr('x'.repeat(213)).length, 57)
+  assert.throws(() => qr('x'.repeat(214)))
 })

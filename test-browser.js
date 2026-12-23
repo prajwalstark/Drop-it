@@ -99,6 +99,7 @@ test('dragged text keeps the welcome page, and a dropped file is shared', async 
   await page.js(`{const d = new DataTransfer(); d.items.add(new File(['hi'], 'dropped.txt'))
     for (const type of ['dragover', 'drop']) dispatchEvent(new DragEvent(type, { dataTransfer: d, bubbles: true, cancelable: true }))}`)
   await page.until(`document.body.dataset.view === 'share' && document.querySelector('#link').value`)
+  assert.ok(await page.js(`!document.querySelector('#scan').hidden && document.querySelector('#qr path').getAttribute('d').length > 500`), 'no QR code')
 })
 
 const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex')

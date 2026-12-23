@@ -19,6 +19,8 @@ Open http://localhost:3000. `npm test` checks the server, the encryption and the
 3. The browsers connect directly and the file goes over WebRTC data channels, encrypted with DTLS. The browsers choose the DTLS version: 1.3 when both support it.
 4. A service worker turns the incoming data into a normal download, so large files go to disk and not into memory.
 
+The link is also shown as a QR code, so a phone can open it with its camera. `public/qr.js` draws it on the page, with no library.
+
 With a PIN, the sender's page refuses everyone after 10 wrong tries until the sender makes a new PIN.
 
 Phones pause a page when you switch apps, which cuts the connection. The receiver then waits up to five minutes, connects again and carries on from the last byte it got, into the same download. A page that closes tells the server, so the receiver knows at once that the sender has left.
