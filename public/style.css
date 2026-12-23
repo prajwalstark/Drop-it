@@ -146,6 +146,9 @@ progress::-webkit-progress-value { background: var(--pop); border-radius: 99px; 
 progress::-moz-progress-bar { background: var(--pop); }
 
 .copy { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.scan { display: flex; align-items: center; gap: 1rem; }
+.scan small { font-size: .9rem; max-width: 16rem; }
+#qr { flex: none; width: 7.5rem; height: 7.5rem; padding: .35rem; border-radius: .9rem; background: #fff; fill: #1f2366; shape-rendering: crispEdges; } /* dark on white in both themes, as cameras expect */
 .copy input { flex: 1 1 12rem; min-width: 0; font: inherit; color: inherit; background: var(--field); border: 2px solid var(--line); border-radius: 99px; padding: .65rem 1.1rem; }
 #pin, #pin-input { font-size: 1.5rem; letter-spacing: .18em; font-variant-numeric: tabular-nums; }
 #pin { margin-right: auto; }

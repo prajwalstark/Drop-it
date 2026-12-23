@@ -1,5 +1,6 @@
 import { randomId } from './crypto.js'
 import { receive, share } from './peer.js'
+import { qr } from './qr.js'
 import { distance, findPlace, guessPlace, herePlace, locatePlace, savedPlace } from './place.js'
 
 const $ = id => document.getElementById(id)
@@ -79,6 +80,14 @@ addEventListener('keydown', () => $('drop').classList.remove('by-pointer'), true
 for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { scene.pressed = false })
 
 // A phone that falls asleep drops the connection.
+function drawQr(link) {
+  let dark
+  try { dark = qr(link) } catch { return $('scan').hidden = true } // a very long web address won't fit
+  const n = dark.length + 8 // scanners need four light squares of space all round
+  $('qr').setAttribute('viewBox', `-4 -4 ${n} ${n}`)
+  $('qr').firstElementChild.setAttribute('d', dark.flatMap((row, y) => row.flatMap((on, x) => on ? `M${x} ${y}h1v1h-1z` : [])).join(''))
+}
+
 const onPhone = () => matchMedia('(pointer: coarse)').matches // phones pause pages in other apps
 const stayAwake = () => document.hidden || navigator.wakeLock?.request('screen').catch(() => {})
 
@@ -195,6 +204,7 @@ function startSharing() {
       session = await share(files, redraw)
       setPlace(place)
       $('link').value = `${location.origin}/#${session.secret}`
+      drawQr($('link').value)
       stayAwake()
       document.addEventListener('visibilitychange', stayAwake)
     }
